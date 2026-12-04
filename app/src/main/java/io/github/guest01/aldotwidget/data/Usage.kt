@@ -79,6 +79,7 @@ fun LineDto.toUsageLine(): UsageLine? {
 fun List<LineDto>?.toUsageLines(): List<UsageLine> = orEmpty().mapNotNull { it.toUsageLine() }
 
 fun RealTimeResponse.toSnapshot(line: UsageLine, fetchedAt: Instant): UsageSnapshot {
+    val data = useDataList.sumQuota()
     val (voice, voiceAddon) = useVoicList.toVoiceQuotas()
     return UsageSnapshot(
         phoneMasked = line.phoneMasked,
@@ -87,12 +88,31 @@ fun RealTimeResponse.toSnapshot(line: UsageLine, fetchedAt: Instant): UsageSnaps
         periodStart = firstDay,
         periodEnd = lastDay,
         remainDays = remainDay,
-        data = useDataList.sumQuota(),
+        data = data,
         voice = voice,
-        sms = useSmsList.sumQuota(),
+        sms = useSmsList.sumQuota().toSmsQuota(activePlan = data != null || voice != null || voiceAddon != null),
         voiceAddon = voiceAddon,
         fetchedAt = fetchedAt,
     )
+}
+
+/**
+ * 문자 제공량. 알닷은 문자 무제한 요금제의 문자 정보를 두 가지 모양으로 보낸다.
+ *
+ * - useSmsList를 통째로 비워 보낸다 (null 또는 []). 음성·문자 무제한 요금제에서 흔하다
+ * - 제공량 0(alloValue = "0")짜리 항목 하나로 쓴 양만 보낸다 (제공량 자리에 0을 채워 보낼 때)
+ *
+ * 둘 다 "무제한"으로 읽는다. 0건을 한도로 그대로 그리면 남은 문자가 0건인 요금제처럼 보인다.
+ *
+ * 다만 목록이 비어 있는 것만으로는 무제한인지 알 수 없다. 요금제가 살아 있는 회선
+ * (데이터·음성 중 하나라도 온 응답)일 때만 무제한으로 보고, 아무것도 없는 응답은
+ * 문자를 알 수 없는 대로 둔다 (화면에 "정보 없음").
+ */
+private fun Quota?.toSmsQuota(activePlan: Boolean): Quota? = when {
+    this == null -> if (activePlan) Quota(total = 0, used = 0, unlimited = true) else null
+    // 제공량 0에 쓴 양만 있는 항목 = 한도 없이 쓰는 문자
+    !unlimited && total == 0L -> copy(unlimited = true)
+    else -> this
 }
 
 /**

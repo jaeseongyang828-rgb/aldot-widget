@@ -183,8 +183,65 @@ class UsageMappingTest {
     }
 
     @Test
+    fun `문자 목록이 비어 있는 무제한 요금제는 문자를 무제한으로 읽는다`() {
+        // 사용자 폰의 실제 요금제([아이즈모바일][L]스페셜7GB+) 모양: 음성은 무제한으로 오는데
+        // 문자는 useSmsList가 통째로 비어 있다. 예전에는 문자만 "정보 없음"으로 보였다
+        for (smsList in listOf("null", "[]")) {
+            val json = """
+                {"useDataList":[{"alloValue":"7340032","useValue":"277504","itemName":"월 기본 제공 데이터"}],
+                 "useVoicList":[{"svcTypCd":"VM","alloValue":"","useValue":"0","itemName":"음성통화"}],
+                 "useSmsList":$smsList}
+            """.trimIndent()
+            val snapshot = parse(json)
+
+            assertTrue(smsList, snapshot.voice!!.unlimited)
+            val sms = snapshot.sms
+            assertNotNull(smsList, sms)
+            val smsQuota = sms!!
+            assertTrue(smsList, smsQuota.unlimited)
+            assertEquals(smsList, 0L, smsQuota.used)
+            assertEquals(smsList, "무제한", UsageFormat.remaining(smsQuota, UsageFormat::smsCount))
+            assertEquals(smsList, "사용 0건", "사용 ${UsageFormat.used(smsQuota, UsageFormat::smsCount)}")
+        }
+    }
+
+    @Test
+    fun `부가통화만 있는 회선도 문자 목록이 비어 있으면 문자를 무제한으로 읽는다`() {
+        val snapshot = parse("""{"useVoicList":[{"alloValue":"18000","useValue":"0","itemName":"부가통화 300분"}]}""")
+
+        assertTrue(snapshot.voice!!.unlimited)
+        assertEquals(Quota(total = 18000, used = 0), snapshot.voiceAddon)
+        val sms = snapshot.sms
+        assertNotNull(sms)
+        val smsQuota = sms!!
+        assertTrue(smsQuota.unlimited)
+        assertEquals(0L, smsQuota.used)
+    }
+
+    @Test
+    fun `제공량 0짜리 문자 항목은 무제한으로 읽고 쓴 양은 그대로 둔다`() {
+        // 알닷이 문자 무제한을 alloValue = "0"으로 보내는 경우
+        val json = """
+            {"useDataList":[{"alloValue":"7340032","useValue":"277504"}],
+             "useSmsList":[{"svcTypCd":"SS","svcUnitCd":"O","alloValue":"0","useValue":"3","itemName":"문자"}]}
+        """.trimIndent()
+        val sms = parse(json).sms!!
+
+        assertTrue(sms.unlimited)
+        assertEquals(3, sms.used)
+        assertEquals("무제한", UsageFormat.remaining(sms, UsageFormat::smsCount))
+        assertEquals("무제한 · 사용 3건", UsageFormat.quotaLine(sms, UsageFormat::smsCount))
+    }
+
+    @Test
     fun `제공량도 쓴 양도 이름도 없는 빈 항목은 무제한으로 읽지 않는다`() {
         assertNull(parse("""{"useSmsList":[{"svcTypCd":"SS"}]}""").sms)
+    }
+
+    @Test
+    fun `요금제 정보가 아무것도 없는 응답은 문자를 무제한으로 지어내지 않는다`() {
+        // 데이터·음성·부가통화가 하나도 없는데 문자 목록만 비어 있는 응답은 회선 정보가 없는 것이다
+        assertNull(parse("""{"remainDay":5}""").sms)
     }
 
     @Test
