@@ -26,6 +26,8 @@ fun sampleSnapshot(fetchedAt: Instant = Instant.now(), zone: ZoneId = ZoneId.sys
         data = Quota(total = 15L * 1024 * 1024, used = 9L * 1024 * 1024 + 300 * 1024),
         voice = Quota(total = 300L * 60, used = 87L * 60 + 25),
         sms = Quota(total = 100, used = 12),
+        // 부가통화 줄이 어떻게 보이는지 미리보기에서도 보이게 (요금제에 없으면 null)
+        voiceAddon = Quota(total = 100L * 60, used = 12L * 60 + 30),
         fetchedAt = fetchedAt,
     )
 }

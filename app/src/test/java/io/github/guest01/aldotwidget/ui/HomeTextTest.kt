@@ -78,6 +78,14 @@ class HomeTextTest {
     }
 
     @Test
+    fun `무제한 데이터는 하루 양 대신 쓴 양을 알려 준다`() {
+        val period = HomeText.period(snapshot)
+        val unlimited = Quota(total = 0, used = 9L * 1024 * 1024 + 300 * 1024, unlimited = true)
+        assertEquals("데이터 무제한 · 지금까지 9.3 GB 사용했어요", HomeText.dataPill(unlimited, period, 28))
+        assertEquals("데이터 무제한", HomeText.dataPill(Quota(0, 0, unlimited = true), period, 28))
+    }
+
+    @Test
     fun `하루 양은 짧게`() {
         assertEquals("0.2 GB", HomeText.dailyAmount(5L * 1024 * 1024 / 28 + 30_000))
         assertEquals("85 MB", HomeText.dailyAmount(85L * 1024 + 300))

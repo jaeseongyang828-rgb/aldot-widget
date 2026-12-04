@@ -2,6 +2,7 @@ package io.github.guest01.aldotwidget.ui.main
 
 import io.github.guest01.aldotwidget.data.Quota
 import io.github.guest01.aldotwidget.data.RefreshPolicy
+import io.github.guest01.aldotwidget.data.UsageFormat
 import io.github.guest01.aldotwidget.data.UsageSnapshot
 import io.github.guest01.aldotwidget.ui.MainUiState
 import java.time.Instant
@@ -79,9 +80,15 @@ internal object HomeText {
     fun lineLabel(snapshot: UsageSnapshot) =
         snapshot.phoneMasked?.takeIf { it.isNotBlank() } ?: snapshot.planName?.takeIf { it.isNotBlank() } ?: "회선"
 
-    /** 위쪽 계기판 아래 한 줄. 남은 날에 맞춰 하루에 쓸 수 있는 양, 다 썼거나 마지막 날이면 그 안내 */
+    /**
+     * 위쪽 계기판 아래 한 줄. 남은 날에 맞춰 하루에 쓸 수 있는 양, 다 썼거나 마지막 날이면 그 안내.
+     * 무제한이면 나눌 남은 양이 없으므로 지금까지 쓴 양을 알려 준다.
+     */
     fun dataPill(data: Quota?, period: UsagePeriod?, remainDays: Int?): String? {
         if (data == null) return null
+        if (data.unlimited) {
+            return if (data.used <= 0) "데이터 무제한" else "데이터 무제한 · 지금까지 ${UsageFormat.dataKb(data.used)} 사용했어요"
+        }
         val days = period?.daysLeft ?: remainDays
         return when {
             data.remaining <= 0 -> period?.let { "데이터를 다 썼어요 · ${monthDayFormat.format(it.end.plusDays(1))}에 다시 채워져요" }

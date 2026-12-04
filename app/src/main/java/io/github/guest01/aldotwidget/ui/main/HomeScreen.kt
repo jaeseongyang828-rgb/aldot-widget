@@ -174,6 +174,13 @@ fun HomeScreen(
                         )
                         QuotaCard("문자", R.drawable.ic_message, snapshot.sms, { "$it" }, "건", Modifier.weight(1f))
                     }
+                    // 음성과 따로 주는 부가통화(영상통화, 부가통화 300분 등)는 음성 카드에 섞으면 오해하기 쉬워 따로 보여 준다
+                    if (snapshot.voiceAddon != null) {
+                        AddonCard(
+                            "부가통화", R.drawable.ic_phone, snapshot.voiceAddon, HomeText::voiceMinutes, "분",
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
                     LineCard(
                         snapshot, period,
                         onPickLine = openLinePicker,
@@ -300,21 +307,29 @@ private fun Hero(
 }
 
 /**
- * 남은 데이터 반원 계기판. 가운데 아래에 "남은 데이터"와 큰 숫자.
+ * 남은 데이터 반원 계기판. 가운데 아래에 "남은 데이터"와 큰 숫자, 그 아래에 지금까지 쓴 양.
  * 처음 보일 때 0에서 남은 양까지 차오르고 숫자도 함께 올라간다. 값이 바뀌면 그 차이만큼만 움직인다 (시안 애니메이션 ⑧).
+ * 무제한 요금제는 숫자 대신 "무제한"을 쓰고 쓴 양만 보여 준다.
  */
 @Composable
 internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
     val ratio = data?.remainingRatio ?: 0f
-    val totalText = data?.let { UsageFormat.dataKb(it.total).replace(".0 ", " ") }
+    // 무제한은 전체량을 알 수 없어 남은 양 자리에 "무제한"을 쓴다
+    val totalText = data?.takeUnless { it.unlimited }?.let { UsageFormat.dataKb(it.total).replace(".0 ", " ") }
     val (number, unit) = when {
         data == null -> "-" to ""
+        data.unlimited -> UsageFormat.UNLIMITED to ""
         // 다 쓴 경우 "0 KB" 대신 전체량과 같은 단위로 "0 GB"
         data.remaining <= 0 -> "0" to splitUnit(totalText.orEmpty()).second
         else -> splitUnit(UsageFormat.dataKb(data.remaining))
     }
+    val usedText = data?.let { UsageFormat.dataKb(it.used) }
     // 화면 읽기(TalkBack)는 계기판 전체를 한 문장으로 읽는다 (움직이는 동안에도 최종 값으로)
-    val spoken = if (data == null) "남은 데이터 정보 없음" else "남은 데이터 $number $unit, 전체 $totalText"
+    val spoken = when {
+        data == null -> "남은 데이터 정보 없음"
+        data.unlimited -> "데이터 무제한, 사용 ${usedText ?: "0 KB"}"
+        else -> "남은 데이터 $number $unit, 전체 $totalText, 사용 ${usedText ?: "0 KB"}"
+    }
 
     val reduce = LocalReduceMotion.current
     val target = number.toDoubleOrNull()?.toFloat()
@@ -387,6 +402,13 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
                 color = OnAccent, maxLines = 1, softWrap = false,
                 modifier = Modifier.widthIn(max = GaugeTextMaxWidth),
             )
+            // 남은 양만 보면 무제한인지, 쓴 양이 얼마인지 알기 어려워 아래에 한 줄 더 쓴다
+            if (usedText != null) {
+                Text(
+                    "사용 $usedText", fontSize = cappedSp(12), color = OnAccentSub, maxLines = 1,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
     }
 }
@@ -450,7 +472,7 @@ private fun Banner(title: String, body: String, action: String, onAction: () -> 
     }
 }
 
-/** 음성·문자: 도넛(남은 비율) 가운데에 아이콘, 오른쪽에 남은 양과 작은 전체량 */
+/** 음성·문자: 도넛(남은 비율) 가운데에 아이콘, 오른쪽에 남은 양과 쓴 양·전체량 */
 @Composable
 private fun QuotaCard(
     label: String,
@@ -461,32 +483,94 @@ private fun QuotaCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = AldotTheme.colors
-    val spoken = quota?.let { "남은 $label ${format(it.remaining)}$unit, 전체 ${format(it.total)}$unit" } ?: "남은 $label 정보 없음"
+    val spoken = when {
+        quota == null -> "남은 $label 정보 없음"
+        quota.unlimited -> "$label 무제한, 사용 ${format(quota.used)}$unit"
+        else -> "남은 $label ${format(quota.remaining)}$unit, 사용 ${format(quota.used)}$unit, 전체 ${format(quota.total)}$unit"
+    }
     Row(
         modifier.fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(colors.segment)
             .clearAndSetSemantics { contentDescription = spoken }
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Donut(quota?.remainingRatio ?: 0f, size = 56.dp, stroke = 6.dp)
+            Donut(quota?.remainingRatio ?: 0f, size = 52.dp, stroke = 6.dp)
             Icon(painterResource(icon), contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
         }
-        Column(Modifier.padding(start = 14.dp)) {
+        Column(Modifier.padding(start = 12.dp)) {
             Text("남은 $label", fontSize = 13.sp, color = colors.sub, maxLines = 1)
-            if (quota != null) {
-                Text(
-                    buildAnnotatedString {
-                        append(format(quota.remaining))
-                        withStyle(SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)) { append(unit) }
-                    },
-                    fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, color = colors.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                Text("/ ${format(quota.total)}$unit", fontSize = 12.sp, color = colors.muted, maxLines = 1)
-            } else {
-                Text("정보 없음", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text)
+            when {
+                quota == null ->
+                    Text("정보 없음", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text)
+                quota.unlimited -> {
+                    Text(
+                        UsageFormat.UNLIMITED, fontSize = 20.sp, lineHeight = 26.sp,
+                        fontWeight = FontWeight.ExtraBold, color = colors.text, maxLines = 1,
+                    )
+                    Text("사용 ${format(quota.used)}$unit", fontSize = 12.sp, color = colors.sub, maxLines = 1)
+                }
+                else -> {
+                    Text(
+                        buildAnnotatedString {
+                            append(format(quota.remaining))
+                            withStyle(SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)) { append(unit) }
+                        },
+                        fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, color = colors.text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    Text("사용 ${format(quota.used)}$unit", fontSize = 12.sp, color = colors.sub, maxLines = 1)
+                    Text("전체 ${format(quota.total)}$unit", fontSize = 12.sp, color = colors.muted, maxLines = 1)
+                }
             }
+        }
+    }
+}
+
+/**
+ * 부가통화: 음성과 따로 주는 통화(영상통화, 부가통화 300분 등).
+ * 음성 무제한 요금제여도 부가통화는 300분처럼 한도가 있어서 음성 카드에 섞으면 오해하기 쉽다.
+ */
+@Composable
+private fun AddonCard(
+    label: String,
+    icon: Int,
+    quota: Quota,
+    format: (Long) -> String,
+    unit: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AldotTheme.colors
+    val spoken = if (quota.unlimited) {
+        "$label 무제한, 사용 ${format(quota.used)}$unit"
+    } else {
+        "$label 남은 ${format(quota.remaining)}$unit, 사용 ${format(quota.used)}$unit, 전체 ${format(quota.total)}$unit"
+    }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.segment)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), contentDescription = null, tint = colors.sub, modifier = Modifier.size(16.dp))
+        Text(
+            label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.sub,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                if (quota.unlimited) UsageFormat.UNLIMITED else "남은 ${format(quota.remaining)}$unit",
+                fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = colors.text, maxLines = 1,
+            )
+            Text(
+                if (quota.unlimited) "사용 ${format(quota.used)}$unit"
+                else "사용 ${format(quota.used)}$unit · 전체 ${format(quota.total)}$unit",
+                fontSize = 12.sp, color = colors.muted, maxLines = 1,
+            )
         }
     }
 }

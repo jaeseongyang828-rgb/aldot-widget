@@ -105,6 +105,17 @@ class DemoReceiver : BroadcastReceiver() {
                         "big" -> sample.copy(data = Quota(total = gbKb(186.7), used = gbKb(186.7) - gbKb(100.7) - 1))
                         // 1 GB 아래로 내려가 MB로 보이는 경우: 남은 831 MB
                         "mb" -> sample.copy(data = sample.data?.let { it.copy(used = it.total - 851_749) })
+                        // 무제한 요금제: 남은 양 대신 "무제한", 쓴 양은 그대로
+                        "unlimited" -> sample.copy(
+                            data = Quota(total = 0, used = gbKb(12.3), unlimited = true),
+                            voice = Quota(total = 0, used = 87L * 60 + 25, unlimited = true),
+                            sms = Quota(total = 0, used = 12, unlimited = true),
+                        )
+                        // 음성 무제한 + 부가통화 300분 (부가통화를 음성과 나눠 보여 주는지)
+                        "addon" -> sample.copy(
+                            voice = Quota(total = 0, used = 87L * 60, unlimited = true),
+                            voiceAddon = Quota(total = 300L * 60, used = 12L * 60),
+                        )
                         else -> current.snapshot ?: sample
                     }
                     val base = UsageState(snapshot = snapshot, status = SyncStatus.OK)

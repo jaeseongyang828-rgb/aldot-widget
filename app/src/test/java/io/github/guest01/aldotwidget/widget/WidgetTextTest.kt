@@ -34,6 +34,8 @@ class WidgetTextTest {
     fun `용량은 숫자와 단위로 나눈다`() {
         assertEquals("5.7" to "GB", WidgetText.splitUnit("5.7 GB"))
         assertEquals("-" to "", WidgetText.splitUnit("-"))
+        // 무제한은 단위가 없어서 한 덩어리로 남는다 (1×1 고리 안에 그대로 쓴다)
+        assertEquals("무제한" to "", WidgetText.splitUnit("무제한"))
     }
 
     @Test

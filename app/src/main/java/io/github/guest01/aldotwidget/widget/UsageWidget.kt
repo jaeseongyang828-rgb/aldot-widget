@@ -200,7 +200,8 @@ private fun Tiny(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
         val ringSize = minOf(60.dp, size.height - 12.dp - TINY_STATUS_HEIGHT, size.width - 16.dp)
         val small = ringSize < 56.dp
         Ring(ratio = data?.remainingRatio ?: 0f, size = ringSize, stroke = if (small) 5.dp else 6.dp) {
-            val (number, unit) = WidgetText.splitUnit(data?.let { UsageFormat.dataKb(it.remaining) } ?: "-")
+            // 무제한이면 숫자 대신 "무제한" (1×1 고리 안에도 세 글자는 들어간다)
+            val (number, unit) = WidgetText.splitUnit(data?.let { UsageFormat.remaining(it, UsageFormat::dataKb) } ?: "-")
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(number, style = valueStyle(if (small) 12 else 14), maxLines = 1)
                 if (unit.isNotEmpty()) Text(unit, style = subStyle(if (small) 8 else 9), maxLines = 1)
@@ -233,13 +234,20 @@ private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize)
         val data = snapshot.data
         val ratio = data?.remainingRatio ?: 0f
         Ring(ratio = ratio, size = minOf(64.dp, size.height - CONTENT_PADDING * 2), stroke = 7.dp) {
-            Text("${(ratio * 100).roundToInt()}%", style = valueStyle(13))
+            val unlimited = data?.unlimited == true
+            Text(
+                if (unlimited) UsageFormat.UNLIMITED else "${(ratio * 100).roundToInt()}%",
+                style = valueStyle(if (unlimited) 11 else 13),
+                maxLines = 1,
+            )
         }
         Spacer(GlanceModifier.width(12.dp))
         Column {
             Text("데이터 남음", style = subStyle(11))
             if (data == null) {
                 Text("정보 없음", style = valueStyle(20), maxLines = 1)
+            } else if (data.unlimited) {
+                Text(UsageFormat.UNLIMITED, style = valueStyle(20), maxLines = 1)
             } else {
                 // 좁은 폰의 2칸(≈179dp)에서는 고리 옆 글자 자리가 70dp 남짓이라 "100.7 GB"를 한 크기로 쓰면 "100.7 …"로 잘린다.
                 // 그래서 단위는 작게 따로 쓰고, 숫자가 다섯 글자 이상(100.7)이면 숫자도 한 단계 줄인다.
@@ -249,21 +257,31 @@ private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize)
                     Text(" $unit", style = valueStyle(13), maxLines = 1, modifier = GlanceModifier.padding(bottom = 2.dp))
                 }
             }
+            // 2×1은 높이가 100dp 남짓이라 쓴 양까지 넣을 자리가 좁다. 높이가 넉넉할 때만 한 줄 더 보여 준다
+            if (data != null && size.height >= COMPACT_USED_HEIGHT) {
+                Text("사용 ${UsageFormat.dataKb(data.used)}", style = subStyle(10), maxLines = 1)
+            }
             StatusLine(status)
         }
     }
 }
 
-/** 2×2: 데이터 크게 + 막대, 음성·문자 한 줄씩, 맨 아래 상태 */
+/** 쓴 양을 한 줄 더 넣을 수 있는 2×1 높이. 1줄 위젯(≈101dp)은 되고 미리보기 80dp는 안 된다 */
+private val COMPACT_USED_HEIGHT = 96.dp
+
+/** 2×2: 데이터 크게 + 막대(쓴 양·전체량), 음성·문자(부가통화가 있으면 한 줄 더), 맨 아래 상태 */
 @Composable
 private fun Square(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
     // Glance는 Row·Column·Box 하나에 자식을 10개까지만 그리고 나머지는 버린다.
     // 그래서 데이터 / 음성·문자 / 상태를 묶음으로 나눈다 (한 Column에 다 넣었을 때 맨 아래 상태 줄이 사라졌다).
     Column(GlanceModifier.fillMaxSize().padding(CONTENT_PADDING)) {
         Column(GlanceModifier.fillMaxWidth()) {
+            val data = snapshot.data
             // 첫 줄은 오른쪽 위 새로고침 아이콘과 높이를 맞춘다.
             // 낮은 2×2(200dp 미만)에서 글자를 키우면 맨 아래 상태 줄이 잘려서, 그때는 통신사 이름 줄을 뺀다.
-            if (size.height >= 200.dp) {
+            // (부가통화 줄이 있으면 한 줄이 더 늘어나서 통신사 이름은 조금 더 높은 크기에서만 넣는다)
+            val showName = size.height >= 200.dp && (snapshot.voiceAddon == null || size.height >= 210.dp)
+            if (showName) {
                 Box(GlanceModifier.height(20.dp), contentAlignment = Alignment.CenterStart) {
                     Text(snapshot.partnerName ?: "알닷", style = subStyle(11), maxLines = 1)
                 }
@@ -274,17 +292,35 @@ private fun Square(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) 
                     Text("데이터 남음", style = subStyle(11))
                 }
             }
-            val data = snapshot.data
-            Text(data?.let { UsageFormat.dataKb(it.remaining) } ?: "정보 없음", style = valueStyle(24), maxLines = 1)
+            if (data == null) {
+                Text("정보 없음", style = valueStyle(24), maxLines = 1)
+            } else if (data.unlimited) {
+                Text(UsageFormat.UNLIMITED, style = valueStyle(24), maxLines = 1)
+            } else {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(UsageFormat.dataKb(data.remaining), style = valueStyle(24), maxLines = 1)
+                    Text(" 남음", style = subStyle(11), maxLines = 1, modifier = GlanceModifier.padding(bottom = 3.dp))
+                }
+            }
             if (data != null) {
-                Spacer(GlanceModifier.height(6.dp))
+                // 남은 양만 보면 오해하기 쉬워서 쓴 양(과 전체량)을 한 줄 더 쓴다
+                Text(
+                    if (data.unlimited) "사용 ${UsageFormat.dataKb(data.used)}"
+                    else "사용 ${UsageFormat.dataKb(data.used)} · 전체 ${UsageFormat.dataKb(data.total)}",
+                    style = subStyle(11), maxLines = 1,
+                )
+                Spacer(GlanceModifier.height(4.dp))
                 Bar(data.remainingRatio, width = size.width - CONTENT_PADDING * 2)
             }
         }
-        Column(GlanceModifier.fillMaxWidth().padding(top = 10.dp)) {
+        Column(GlanceModifier.fillMaxWidth().padding(top = 8.dp)) {
             SmallQuotaLine("음성", snapshot.voice, UsageFormat::voiceMinutes)
-            Spacer(GlanceModifier.height(4.dp))
+            Spacer(GlanceModifier.height(3.dp))
             SmallQuotaLine("문자", snapshot.sms, UsageFormat::smsCount)
+            if (snapshot.voiceAddon != null) {
+                Spacer(GlanceModifier.height(3.dp))
+                SmallQuotaLine("부가통화", snapshot.voiceAddon, UsageFormat::voiceMinutes, labelSize = 11)
+            }
         }
         Spacer(GlanceModifier.defaultWeight())
         StatusLine(status)
@@ -314,10 +350,13 @@ private fun Wide(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
 private val CONTENT_PADDING = 16.dp
 
 @Composable
-private fun SmallQuotaLine(label: String, quota: Quota?, format: (Long) -> String) {
+private fun SmallQuotaLine(label: String, quota: Quota?, format: (Long) -> String, labelSize: Int = 12) {
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = subStyle(12), modifier = GlanceModifier.defaultWeight())
-        Text(quota?.let { format(it.remaining) } ?: "-", style = valueStyle(12), maxLines = 1)
+        Text(label, style = subStyle(labelSize), modifier = GlanceModifier.defaultWeight())
+        Text(
+            quota?.let { UsageFormat.quotaLine(it, format) } ?: "-",
+            style = valueStyle(11), maxLines = 1,
+        )
     }
 }
 
@@ -326,7 +365,10 @@ private fun QuotaRow(label: String, quota: Quota?, format: (Long) -> String, bar
     Column(GlanceModifier.fillMaxWidth()) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(label, style = subStyle(13), modifier = GlanceModifier.defaultWeight())
-            Text(quota?.let { "${format(it.remaining)} 남음" } ?: "정보 없음", style = valueStyle(13), maxLines = 1)
+            Text(
+                quota?.let { UsageFormat.quotaLine(it, format) } ?: "정보 없음",
+                style = valueStyle(12), maxLines = 1,
+            )
         }
         if (quota != null) {
             Spacer(GlanceModifier.height(5.dp))
