@@ -118,20 +118,90 @@ class UsageMappingTest {
     }
 
     @Test
-    fun `부가통화만 있으면 음성은 비고 부가통화만 채운다`() {
+    fun `부가통화만 있으면 음성은 무제한, 부가통화는 따로 보여 준다`() {
+        // 부가통화를 따로 주는 요금제는 일반 음성이 무제한이다. 알닷이 그 음성 항목을 빼고
+        // 300분 부가통화만 보내도 300분이 "음성 300분"으로 보이지 않아야 한다
         val snapshot = parse("""{"useVoicList":[{"alloValue":"18000","useValue":"0","itemName":"부가통화 300분"}]}""")
 
-        assertNull(snapshot.voice)
+        assertNotNull(snapshot.voice)
+        assertTrue(snapshot.voice!!.unlimited)
+        assertEquals(0, snapshot.voice.used)
         assertEquals(Quota(total = 18000, used = 0), snapshot.voiceAddon)
     }
 
     @Test
-    fun `이름은 평범하고 코드만 다르면 나누지 않는다`() {
-        // 코드만 보고 나누면 일반 음성이 통째로 부가통화가 될 수 있어서, 이름에 부가 표시가 없으면 음성으로 둔다
-        val snapshot = parse("""{"useVoicList":[{"svcTypCd":"VO","alloValue":"18000","useValue":"600","itemName":"기본 통화"}]}""")
+    fun `이름 없이 코드만 다른 통화 항목도 부가통화로 나누고 음성은 무제한으로 둔다`() {
+        // 알닷이 부가통화 300분을 이름 없이 일반 음성과 다른 코드로만 보내는 경우
+        val snapshot = parse("""{"useVoicList":[{"svcTypCd":"VD","alloValue":"18000","useValue":"120"}]}""")
+
+        assertTrue(snapshot.voice!!.unlimited)
+        assertEquals(Quota(total = 18000, used = 120), snapshot.voiceAddon)
+    }
+
+    @Test
+    fun `일반 음성 항목 하나만 있으면 그 한도를 그대로 쓴다`() {
+        // 코드가 일반 음성(VM)이면 부가통화가 아니라 그 요금제의 음성 한도다
+        val snapshot = parse("""{"useVoicList":[{"svcTypCd":"VM","alloValue":"18000","useValue":"600","itemName":"음성통화"}]}""")
 
         assertEquals(Quota(total = 18000, used = 600), snapshot.voice)
         assertNull(snapshot.voiceAddon)
+    }
+
+    @Test
+    fun `음성 무제한 옆의 한도 항목은 부가통화로 나눈다`() {
+        // 음성 무제한 요금제의 부가통화 300분을 알닷이 일반 음성처럼(이름·코드 모두) 보내도
+        // 무제한 음성이 있다는 사실로 가려낸다
+        val json = """
+            {"useVoicList":[
+              {"svcTypCd":"VM","alloValue":"","useValue":"120","itemName":"음성통화"},
+              {"svcTypCd":"VM","alloValue":"18000","useValue":"0","itemName":"음성통화"}
+            ]}
+        """.trimIndent()
+        val snapshot = parse(json)
+
+        assertTrue(snapshot.voice!!.unlimited)
+        assertEquals(120, snapshot.voice.used)
+        assertEquals(Quota(total = 18000, used = 0), snapshot.voiceAddon)
+        assertEquals("무제한 · 사용 2분", UsageFormat.quotaLine(snapshot.voice, UsageFormat::voiceMinutes))
+    }
+
+    @Test
+    fun `제공량이 비어 있는 음성·문자는 무제한으로 읽고 쓴 양을 더한다`() {
+        // 사용자 폰의 실제 응답 모양: 음성·문자 무제한 요금제는 제공량(alloValue)을 비워 보낸다
+        val json = """
+            {"useVoicList":[{"svcTypCd":"VM","svcUnitCd":"M","alloValue":"","useValue":"0","itemName":"음성통화"}],
+             "useSmsList":[{"svcTypCd":"SS","svcUnitCd":"O","alloValue":"","useValue":"7","itemName":"문자"}]}
+        """.trimIndent()
+        val snapshot = parse(json)
+
+        assertTrue(snapshot.voice!!.unlimited)
+        assertEquals(0, snapshot.voice.used)
+        assertTrue(snapshot.sms!!.unlimited)
+        assertEquals(7, snapshot.sms.used)
+        assertEquals("무제한", UsageFormat.remaining(snapshot.sms, UsageFormat::smsCount))
+        assertEquals("사용 7건", "사용 ${UsageFormat.used(snapshot.sms, UsageFormat::smsCount)}")
+    }
+
+    @Test
+    fun `제공량도 쓴 양도 이름도 없는 빈 항목은 무제한으로 읽지 않는다`() {
+        assertNull(parse("""{"useSmsList":[{"svcTypCd":"SS"}]}""").sms)
+    }
+
+    @Test
+    fun `기본·무료 글자를 제공량에 쓰면 무제한으로 읽는다`() {
+        for (value in listOf("기본", "기본제공", "무료")) {
+            val sms = parse("""{"useSmsList":[{"alloValue":"$value","useValue":"3"}]}""").sms!!
+            assertTrue(value, sms.unlimited)
+            assertEquals(value, 3, sms.used)
+        }
+    }
+
+    @Test
+    fun `이름에 기본이 들어가도 숫자 제공량은 그대로 쓴다`() {
+        // "월 기본 제공 데이터"의 "기본"을 무제한으로 읽으면 남은 7GB를 잃는다
+        val data = parse("""{"useDataList":[{"alloValue":"7340032","useValue":"277504","itemName":"월 기본 제공 데이터"}]}""").data!!
+
+        assertEquals(Quota(total = 7340032, used = 277504), data)
     }
 
     @Test

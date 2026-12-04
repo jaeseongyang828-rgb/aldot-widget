@@ -96,14 +96,21 @@ fun RealTimeResponse.toSnapshot(line: UsageLine, fetchedAt: Instant): UsageSnaps
 }
 
 /**
- * 알닷이 무제한을 나타낼 때 쓰는 글자. 제공량 자리에 "무제한"이라고 적어 보내기도 한다.
- * 이름(itemName)에 들어 있어도 무제한으로 본다 ("월 기본 제공 데이터(무제한)" 등).
+ * 제공량(alloValue) 자리에 오는 무제한 표기. 알닷은 "무제한" 대신 "기본"·"기본제공"·"무료"라고 적어 보내기도 한다.
  */
-private val UNLIMITED_WORDS = listOf("무제한", "무한", "제한없음", "unlimited", "∞")
+private val UNLIMITED_TOTAL_WORDS =
+    listOf("무제한", "무한", "제한없음", "unlimited", "∞", "기본", "기본제공", "무료")
 
-private fun String?.looksUnlimited(): Boolean {
+/**
+ * 이름(itemName)에 오면 무제한인 표기 ("음성 무제한" 등).
+ * "기본"은 "월 기본 제공 데이터"처럼 숫자 제공량에도 흔히 붙어서 이름으로는 읽지 않는다
+ * (숫자를 무제한으로 덮어쓰면 남은 양을 잃는다).
+ */
+private val UNLIMITED_NAME_WORDS = listOf("무제한", "무한", "제한없음", "unlimited", "∞", "무료")
+
+private fun String?.looksUnlimited(words: List<String>): Boolean {
     val text = this?.trim()?.lowercase() ?: return false
-    return text.isNotEmpty() && UNLIMITED_WORDS.any { text.contains(it) }
+    return text.isNotEmpty() && words.any { text.contains(it) }
 }
 
 /**
@@ -114,10 +121,21 @@ private fun Long.isSentinelUnlimited(): Boolean =
     this < 0 || this == Int.MAX_VALUE.toLong() || (this >= 9_999L && toString().all { it == '9' })
 
 private fun UsageItemDto.isUnlimitedItem(): Boolean {
-    if (alloValue.looksUnlimited() || itemName.looksUnlimited()) return true
+    if (alloValue.looksUnlimited(UNLIMITED_TOTAL_WORDS) || itemName.looksUnlimited(UNLIMITED_NAME_WORDS)) return true
     val total = alloValue?.trim()?.toLongOrNull() ?: return false
     return total.isSentinelUnlimited()
 }
+
+/**
+ * 제공량 자리가 비어 있는 항목. 알닷은 음성·문자 무제한 요금제의 항목을
+ * {"alloValue":"", "useValue":"0", "itemName":"문자"}처럼 제공량 없이 보낸다.
+ * 쓴 양이나 이름이 있어야 "무제한 항목"으로 보고, 아무것도 없는 빈 항목은 건너뛴다.
+ */
+private fun UsageItemDto.hasBlankTotal(): Boolean =
+    alloValue.isNullOrBlank() && (!useValue?.trim().isNullOrBlank() || !itemName.isNullOrBlank())
+
+/** 무제한으로 봐야 하는 항목 (무제한 글자·큰 숫자·비어 있는 제공량) */
+private fun UsageItemDto.looksUnlimitedItem(): Boolean = isUnlimitedItem() || hasBlankTotal()
 
 /**
  * 한 종류 안에 항목이 여러 개일 수 있다 (기본 제공 + 이월/추가 데이터 등).
@@ -132,8 +150,8 @@ internal fun List<UsageItemDto>?.sumQuota(): Quota? {
     for (item in this.orEmpty()) {
         val usedValue = (item.useValue?.trim()?.toLongOrNull() ?: 0L).coerceAtLeast(0)
         val totalValue = item.alloValue?.trim()?.toLongOrNull()
-        val unlimitedItem = item.isUnlimitedItem() || (totalValue != null && totalValue.isSentinelUnlimited())
-        if (unlimitedItem) {
+        if (item.looksUnlimitedItem()) {
+            // 제공량이 비어 있는 항목도 무제한이다. 예전에는 여기서 건너뛰어 "정보 없음"이 됐다
             unlimited = true
         } else {
             // 숫자가 아닌 제공량은 합산하지 않는다 (무제한 글자는 위에서 걸러진다)
@@ -150,15 +168,15 @@ internal fun List<UsageItemDto>?.sumQuota(): Quota? {
 /** 일반 음성통화의 서비스 코드. 실제 응답의 "음성통화" 항목이 VM이다 */
 private const val MAIN_VOICE_CODE = "VM"
 
-/** 이름에 이 말이 들어가면 일반 음성이 아니라 부가통화다 */
-private val ADDON_VOICE_WORDS = listOf("부가", "영상", "국제")
+/** 이름에 이 말이 들어가면 일반 음성이 아니라 부가통화다 (부가통화, 영상통화, 국제전화, 대표번호·전국대표번호) */
+private val ADDON_VOICE_WORDS = listOf("부가", "영상", "국제", "대표", "전국")
 
 private fun UsageItemDto.hasAddonVoiceName(): Boolean {
     val name = itemName?.trim().orEmpty()
     return name.isNotEmpty() && ADDON_VOICE_WORDS.any { name.contains(it) }
 }
 
-/** 부가통화: 이름이 부가·영상·국제이거나, 일반 음성(VM)이 아닌 통화 코드다 */
+/** 부가통화: 이름이 부가·영상·국제·대표·전국이거나, 일반 음성(VM)이 아닌 통화 코드다 */
 private fun UsageItemDto.isAddonVoice(): Boolean {
     if (hasAddonVoiceName()) return true
     val code = svcTypCd?.trim().orEmpty()
@@ -167,8 +185,9 @@ private fun UsageItemDto.isAddonVoice(): Boolean {
 
 /**
  * 음성 목록을 (음성, 부가통화)로 나눈다. 한쪽이 없으면 null.
- * 이름이나 코드로만 나누므로, 나눠 봤더니 일반 음성이 하나도 없으면(코드만 다른 경우 등)
- * 나눌 기준이 없다고 보고 통째로 일반 음성으로 보여 준다.
+ *
+ * 부가통화(부가통화 300분, 영상통화 등)는 일반 음성과 따로 주는 통화라, 남은 300분을
+ * "음성 300분"으로 보여 주면 남은 음성을 300분밖에 못 쓰는 것처럼 오해한다.
  */
 internal fun List<UsageItemDto>?.toVoiceQuotas(): Pair<Quota?, Quota?> {
     val items = this.orEmpty()
@@ -176,15 +195,27 @@ internal fun List<UsageItemDto>?.toVoiceQuotas(): Pair<Quota?, Quota?> {
     val addon = items.filter { it.isAddonVoice() }
     val voice = items.filterNot { it.isAddonVoice() }
     if (voice.isEmpty()) {
-        // 이름으로 부가통화라고 적힌 항목만 있으면 정말 부가통화만 주는 요금제다
-        return if (addon.all { it.hasAddonVoiceName() }) {
-            null to addon.sumQuota()
-        } else {
-            items.sumQuota() to null
+        // 부가통화 항목만 있다 = 부가통화를 따로 주는 요금제다. 그런 요금제의 일반 음성은 늘 무제한이고
+        // (음성 무제한 + 부가통화 300분), 알닷이 그 무제한 음성 항목을 빼고 보낼 때가 있다.
+        // 300분을 음성 전체로 보여 주지 않도록 음성은 무제한으로 둔다
+        val addonQuota = addon.sumQuota() ?: return items.sumQuota() to null
+        return unlimitedVoice() to addonQuota
+    }
+    if (addon.isEmpty()) {
+        // 음성 목록에 무제한 음성과 한도가 있는 항목이 함께 오면, 한도 쪽은 따로 주는 부가통화다
+        // (음성 무제한 + 부가통화 300분). 알닷이 부가통화를 이름·코드로는 일반 음성처럼 보내기도 해서
+        // "무제한 음성이 있다"는 사실로 가른다
+        val unlimited = voice.filter { it.looksUnlimitedItem() }
+        val limited = voice.filterNot { it.looksUnlimitedItem() }
+        if (unlimited.isNotEmpty() && limited.isNotEmpty()) {
+            return unlimited.sumQuota() to limited.sumQuota()
         }
     }
     return voice.sumQuota() to addon.sumQuota()
 }
+
+/** 쓴 양을 알 수 없을 때의 음성 무제한 (알닷이 무제한 음성 항목을 빼고 보내면 쓴 양도 알 수 없다) */
+private fun unlimitedVoice(used: Long = 0L) = Quota(total = 0, used = used, unlimited = true)
 
 /** Instant를 JSON에 숫자(epoch 밀리초)로 저장한다. kotlinx.serialization은 java.time 타입을 기본 지원하지 않는다. */
 object InstantAsEpochMillis : KSerializer<Instant> {

@@ -26,8 +26,8 @@ android {
         targetSdk = 37
         // 업데이트 확인은 versionCode(정수)로 새 버전인지 비교한다. 릴리스마다 1씩 올린다
         // 회선 선택을 더한 개인 빌드라 원본 앱(1.0.3, versionCode 4)과 숫자를 나눠 둔다
-        versionCode = 6
-        versionName = "1.1.1"
+        versionCode = 7
+        versionName = "1.1.2"
 
         // 업데이트 정보 파일 주소. 공개 저장소의 "최신 릴리스" 첨부 파일을 읽는다 (GitHub API는 쓰지 않는다: IP당 시간당 60번 제한).
         // 회선 선택을 더한 개인 빌드라 이 저장소의 릴리스를 본다 (원본 저장소의 APK는 서명이 달라 덮어 설치되지 않는다).
