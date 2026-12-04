@@ -105,7 +105,7 @@ class UsageSync(
             SyncStatus.NEED_LOGIN -> onSessionLost(notify = shouldNotifyNeedLogin(previous, status, fromBackground))
             else -> Unit
         }
-        status
+        return status
     }
 
     /**

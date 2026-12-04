@@ -1,7 +1,8 @@
 package io.github.guest01.aldotwidget.data
 
 import io.github.guest01.aldotwidget.data.api.AldotJson
-import io.github.guest01.aldotwidget.data.api.RealTimeResponseimport org.junit.Assert.assertEquals
+import io.github.guest01.aldotwidget.data.api.RealTimeResponse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
