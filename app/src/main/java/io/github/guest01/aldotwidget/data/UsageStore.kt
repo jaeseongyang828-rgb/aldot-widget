@@ -1,0 +1,76 @@
+package io.github.guest01.aldotwidget.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import io.github.guest01.aldotwidget.data.api.AldotJson
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import java.io.IOException
+
+enum class SyncStatus {
+    /** 아직 한 번도 조회하지 않음 */
+    NEVER,
+    OK,
+    NEED_LOGIN,
+    ERROR,
+}
+
+/** 앱 화면과 위젯이 함께 보는 상태. 마지막 성공 스냅샷과 마지막 시도 결과를 같이 들고 있다. */
+@Serializable
+data class UsageState(
+    val snapshot: UsageSnapshot? = null,
+    val status: SyncStatus = SyncStatus.NEVER,
+    val errorMessage: String? = null,
+    /** 직접 누른 새로고침이 진행 중이면 그 시작 시각 (위젯의 "갱신 중" 표시) */
+    val refreshingSince: Long? = null,
+    /** 마지막으로 새로고침을 직접 누른 시각 (1분 제한, RefreshPolicy) */
+    val lastRequestedAt: Long? = null,
+    /** 이 계정의 회선 목록. 마지막 조회 때 서버가 준 그대로다 */
+    val lines: List<UsageLine> = emptyList(),
+    /** 사용자가 고른 회선의 entrId. 없거나 목록에서 사라졌으면 첫 번째 회선을 본다 */
+    val selectedEntrId: String? = null,
+) {
+    /** 지금 사용량을 보여 주는 회선 (고른 회선이 없으면 첫 번째) */
+    val activeLine: UsageLine? get() = pickLine(lines, selectedEntrId)
+}
+
+// 파일 하나당 DataStore 인스턴스는 프로세스에 하나만 있어야 한다. 최상위 위임 프로퍼티로 만드는 게 표준 방식이다.
+private val Context.usageDataStore: DataStore<Preferences> by preferencesDataStore(name = "usage")
+
+/** 사용량 상태를 DataStore에 JSON 한 덩어리로 저장한다. */
+class UsageStore(context: Context) {
+
+    private val dataStore = context.applicationContext.usageDataStore
+
+    /** 값이 바뀔 때마다 새 상태를 내보내는 스트림. 구독하는 화면·위젯이 자동으로 다시 그려진다. */
+    val state: Flow<UsageState> = dataStore.data
+        .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
+        .map { prefs -> decode(prefs[KEY]) }
+
+    suspend fun update(transform: (UsageState) -> UsageState) {
+        dataStore.edit { prefs ->
+            prefs[KEY] = UsageStateJson.encode(transform(decode(prefs[KEY])))
+        }
+    }
+
+    // 저장된 JSON이 깨졌거나 형식이 바뀌었으면 처음 상태로 시작한다
+    private fun decode(json: String?): UsageState =
+        json?.let { runCatching { UsageStateJson.decode(it) }.getOrNull() } ?: UsageState()
+
+    private companion object {
+        val KEY = stringPreferencesKey("usage_state")
+    }
+}
+
+/** 저장 형식 변환. 안드로이드에 의존하지 않게 분리해서 단위 테스트한다. */
+object UsageStateJson {
+    fun encode(state: UsageState): String = AldotJson.encodeToString(UsageState.serializer(), state)
+    fun decode(json: String): UsageState = AldotJson.decodeFromString(UsageState.serializer(), json)
+}
