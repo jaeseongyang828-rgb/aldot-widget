@@ -19,7 +19,7 @@ internal data class HomeStatus(
     val time: String,
     val failed: Boolean,
     val refreshing: Boolean,
-    /** 새로고침 아이콘을 누를 수 있는지 (갱신 중이거나 1분 제한 중이면 흐리게) */
+    /** 새로고침 아이콘을 누를 수 있는지 (갱신 중이거나 3초 제한 중이면 흐리게) */
     val canRefresh: Boolean,
 )
 

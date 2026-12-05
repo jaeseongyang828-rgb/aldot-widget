@@ -12,10 +12,10 @@ class RefreshPolicyTest {
     private val now = 1_800_000_000_000L
 
     @Test
-    fun `새로고침은 1분에 한 번만 받는다`() {
+    fun `새로고침은 3초에 한 번만 받는다`() {
         assertTrue(RefreshPolicy.canRequest(null, now))
-        assertFalse(RefreshPolicy.canRequest(now - 59 * second, now))
-        assertTrue(RefreshPolicy.canRequest(now - 60 * second, now))
+        assertFalse(RefreshPolicy.canRequest(now - 2 * second, now))
+        assertTrue(RefreshPolicy.canRequest(now - 3 * second, now))
     }
 
     @Test

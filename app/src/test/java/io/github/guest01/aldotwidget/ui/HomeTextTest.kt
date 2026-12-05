@@ -33,18 +33,18 @@ class HomeTextTest {
     }
 
     @Test
-    fun `방금 눌렀으면 1분 동안 새로고침을 잠근다`() {
-        val justNow = ready.copy(lastRequestedAt = now.toEpochMilli() - 30_000)
+    fun `방금 눌렀으면 3초 동안 새로고침을 잠근다`() {
+        val justNow = ready.copy(lastRequestedAt = now.toEpochMilli() - 2_000)
         assertEquals(HomeStatus("방금 갱신했어요", "20:08", false, false, false), HomeText.status(justNow, now, zone))
-        val minuteAgo = ready.copy(lastRequestedAt = now.toEpochMilli() - 60_000)
-        assertEquals(true, HomeText.status(minuteAgo, now, zone).canRefresh)
+        val threeSecondsAgo = ready.copy(lastRequestedAt = now.toEpochMilli() - 3_000)
+        assertEquals(true, HomeText.status(threeSecondsAgo, now, zone).canRefresh)
     }
 
     @Test
-    fun `실패하면 시각만 경고로, 1분 제한은 그대로`() {
+    fun `실패하면 시각만 경고로, 3초 제한은 그대로`() {
         val failed = ready.copy(error = "timeout")
         assertEquals(HomeStatus("20:08 기준", "20:08", true, false, true), HomeText.status(failed, now, zone))
-        val failedJustNow = failed.copy(lastRequestedAt = now.toEpochMilli() - 10_000)
+        val failedJustNow = failed.copy(lastRequestedAt = now.toEpochMilli() - 1_000)
         assertEquals(false, HomeText.status(failedJustNow, now, zone).canRefresh)
     }
 

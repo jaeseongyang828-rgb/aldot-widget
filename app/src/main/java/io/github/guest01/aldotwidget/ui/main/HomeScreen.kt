@@ -205,7 +205,7 @@ fun HomeScreen(
     }
 }
 
-/** 1분 제한이 끝나는 순간 아이콘이 다시 켜지도록, 그때 한 번 시각을 새로 읽는다. */
+/** 3초 제한이 끝나는 순간 아이콘이 다시 켜지도록, 그때 한 번 시각을 새로 읽는다. */
 @Composable
 private fun cooldownClock(lastRequestedAt: Long?): Instant {
     val now by produceState(Instant.now(), lastRequestedAt) {
@@ -272,7 +272,7 @@ private fun Hero(
         ) {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.app_name), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = OnAccent, modifier = Modifier.weight(1f))
-                // 갱신 중이면 도는 표시, 1분 제한 중이면 흐린 아이콘(누를 수 없음)
+                // 갱신 중이면 도는 표시, 3초 제한 중이면 흐린 아이콘(누를 수 없음)
                 IconButton(onClick = onRefresh, enabled = status.canRefresh) {
                     if (status.refreshing) {
                         CircularProgressIndicator(

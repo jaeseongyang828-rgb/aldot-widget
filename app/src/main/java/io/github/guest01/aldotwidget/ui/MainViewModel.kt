@@ -41,7 +41,7 @@ sealed interface MainUiState {
         val refreshing: Boolean = false,
         /** 새로고침이 실패해도 이전 값은 계속 보여 주고, 오류만 따로 표시한다 */
         val error: String? = null,
-        /** 마지막으로 새로고침을 직접 누른 시각. 1분 동안 버튼을 잠근다 */
+        /** 마지막으로 새로고침을 직접 누른 시각. 3초 동안 버튼을 잠근다 */
         val lastRequestedAt: Long? = null,
         /** 이 계정의 회선 목록 (2개 이상이면 회선을 고를 수 있다) */
         val lines: List<UsageLine> = emptyList(),
@@ -156,7 +156,7 @@ class MainViewModel(
         }
     }
 
-    /** 새로고침 버튼. 1분 제한은 UsageSync가 지킨다 (위젯 버튼과 같은 제한을 공유). */
+    /** 새로고침 버튼. 3초 제한은 UsageSync가 지킨다 (위젯 버튼과 같은 제한을 공유). */
     fun refreshFromButton() {
         if (refreshing.value) return
         viewModelScope.launch { sync.requestRefresh(viaWorker = false) }

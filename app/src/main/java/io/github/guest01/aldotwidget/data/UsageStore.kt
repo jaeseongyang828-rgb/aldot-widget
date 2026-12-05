@@ -30,7 +30,7 @@ data class UsageState(
     val errorMessage: String? = null,
     /** 직접 누른 새로고침이 진행 중이면 그 시작 시각 (위젯의 "갱신 중" 표시) */
     val refreshingSince: Long? = null,
-    /** 마지막으로 새로고침을 직접 누른 시각 (1분 제한, RefreshPolicy) */
+    /** 마지막으로 새로고침을 직접 누른 시각 (3초 제한, RefreshPolicy) */
     val lastRequestedAt: Long? = null,
     /** 이 계정의 회선 목록. 마지막 조회 때 서버가 준 그대로다 */
     val lines: List<UsageLine> = emptyList(),

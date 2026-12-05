@@ -92,7 +92,7 @@ class UsageSync(
 
     /**
      * 화면에서 다른 회선을 골랐을 때. 고른 회선의 사용량을 바로 가져와서 저장하고 위젯도 다시 그린다.
-     * 1분 제한(RefreshPolicy)은 두지 않는다: 회선을 바꾸면 새 값이 바로 보여야 한다.
+     * 3초 제한(RefreshPolicy)은 두지 않는다: 회선을 바꾸면 새 값이 바로 보여야 한다.
      * 조회에 실패하면 고른 회선을 저장하지 않는다 (보고 있던 회선의 값을 그대로 둔다).
      */
     suspend fun selectLine(entrId: String): SyncStatus = mutex.withLock {
@@ -387,12 +387,12 @@ class UsageSync(
     }
 
     /**
-     * 위젯·앱의 새로고침 버튼. 1분에 한 번만 받는다(RefreshPolicy).
+     * 위젯·앱의 새로고침 버튼. 3초에 한 번만 받는다(RefreshPolicy).
      * 받으면 "갱신 중"으로 표시해서 위젯과 앱 화면에 같이 보이게 한다.
      *
      * @param viaWorker true(위젯): 조회를 백그라운드 작업에 맡기다 (위젯 콜백은 오래 실행할 수 없다).
      *                  false(앱 화면): 여기서 바로 조회한다.
-     * @return 요청을 받았는지 (1분 제한에 걸리면 false)
+     * @return 요청을 받았는지 (3초 제한에 걸리면 false)
      */
     suspend fun requestRefresh(viaWorker: Boolean): Boolean {
         val now = System.currentTimeMillis()
@@ -417,7 +417,7 @@ class UsageSync(
      * 체크한 회선이 없으면(예전 위젯) 그 위젯에 지정한 표시 회선 하나, 표시 회선도 없으면 전체를 받는다.
      * "갱신 중" 표시도 그 대상 회선에만 붙여, 다른 회선을 보여 주는 위젯은 그대로 둔다.
      *
-     * @return 요청을 받았는지 (1분 제한에 걸리면 false)
+     * @return 요청을 받았는지 (3초 제한에 걸리면 false)
      */
     suspend fun requestWidgetRefresh(appWidgetId: Int?): Boolean {
         val now = System.currentTimeMillis()
