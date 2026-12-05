@@ -59,6 +59,16 @@ data class UsageState(
      * 비어 있으면(앱 화면·주기 갱신·전체 갱신) 예전처럼 모든 화면·위젯이 표시한다
      */
     val refreshingLines: Set<String> = emptySet(),
+    /**
+     * 위젯(appWidgetId)마다 고른 막대 색 (v1.4.0).
+     * 값이 없으면 그 위젯은 앱의 테마 색(settings.themeColor)을 따른다 (WidgetStyle.widgetColor)
+     */
+    val widgetColors: Map<Int, ThemeColor> = emptyMap(),
+    /**
+     * 위젯(appWidgetId)마다 지정한 배경 불투명도 0..100 (v1.4.0). 기본값 100 = 완전 불투명.
+     * 값이 없으면 100으로 본다 (WidgetStyle.widgetOpacity)
+     */
+    val widgetOpacities: Map<Int, Int> = emptyMap(),
 ) {
     /** 지금 사용량을 보여 주는 회선 (고른 회선이 없으면 첫 번째) */
     val activeLine: UsageLine? get() = pickLine(lines, selectedEntrId)

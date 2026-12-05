@@ -403,9 +403,14 @@ private fun WidgetStep(
         }
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("색", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.padding(end = 10.dp))
-            ThemeColorPicker(themeColor, onThemeColorChange, Modifier.weight(1f))
             Text(themeColor.label, fontSize = 13.sp, color = colors.sub)
         }
+        // 12색(v1.4.0)이라 줄을 넘겨 두 줄(6개씩)로 놓는다
+        ThemeColorPicker(
+            selected = themeColor,
+            onSelect = onThemeColorChange,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        )
     }
 }
 

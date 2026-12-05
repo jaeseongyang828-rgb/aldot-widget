@@ -58,8 +58,10 @@ import io.github.guest01.aldotwidget.MainActivity
 import io.github.guest01.aldotwidget.R
 import io.github.guest01.aldotwidget.WidgetOpen
 import io.github.guest01.aldotwidget.data.Quota
+import io.github.guest01.aldotwidget.data.DEFAULT_WIDGET_OPACITY
 import io.github.guest01.aldotwidget.data.SyncStatus
 import io.github.guest01.aldotwidget.data.ThemeColor
+import io.github.guest01.aldotwidget.data.opacityAlpha
 import io.github.guest01.aldotwidget.data.UsageFormat
 import io.github.guest01.aldotwidget.data.UsageSnapshot
 import io.github.guest01.aldotwidget.data.UsageState
@@ -70,6 +72,8 @@ import io.github.guest01.aldotwidget.data.sampleSnapshot
 import io.github.guest01.aldotwidget.data.snapshotForWidget
 import io.github.guest01.aldotwidget.data.widgetLineInfo
 import io.github.guest01.aldotwidget.data.widgetPhone
+import io.github.guest01.aldotwidget.data.widgetColor
+import io.github.guest01.aldotwidget.data.widgetOpacity
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -106,7 +110,14 @@ class UsageWidget : GlanceAppWidget() {
         provideContent {
             val state by container.usageStore.state.collectAsState(initial = null)
             val settings by container.settingsStore.settings.collectAsState(initial = initialSettings)
-            CompositionLocalProvider(LocalAccent provides accentOf(settings.themeColor)) {
+            // 이 위젯에 고른 색이 있으면 그것, 없으면 앱 테마 색 (v1.4.0)
+            val accent = state?.widgetColor(appWidgetId, settings.themeColor) ?: settings.themeColor
+            // 이 위젯의 배경 불투명도 (v1.4.0). 기본 100% = 완전 불투명
+            val opacity = state?.widgetOpacity(appWidgetId) ?: DEFAULT_WIDGET_OPACITY
+            CompositionLocalProvider(
+                LocalAccent provides accentOf(accent),
+                LocalCardColor provides cardColor(opacity),
+            ) {
                 UsageWidgetContent(state, appWidgetId)
             }
         }
@@ -141,7 +152,22 @@ private object WidgetColors {
 /** 사용자가 고른 테마 색(설정). 위젯 전체에 내려보낸다. */
 private val LocalAccent = staticCompositionLocalOf { accentOf(ThemeColor.DEFAULT) }
 
+/**
+ * 위젯 카드 바탕색. 위젯마다 지정한 배경 불투명도(v1.4.0)에 따라 알파만 바꾼다.
+ * RGB는 그대로 두어(밝은 화면 흰색, 어두운 화면 짙은 회색) 반투명해도 글자가 읽힌다.
+ */
+private val LocalCardColor = staticCompositionLocalOf { WidgetColors.card }
+
 private fun accentOf(color: ThemeColor) = ColorProvider(day = Color(color.day), night = Color(color.night))
+
+/** 카드 바탕색에 불투명도(0..100)를 적용한 색. 100%면 WidgetColors.card와 같다 */
+private fun cardColor(percent: Int): androidx.glance.unit.ColorProvider {
+    val alpha = opacityAlpha(percent)
+    return ColorProvider(
+        day = Color(0xFFFFFFFF).copy(alpha = alpha),
+        night = Color(0xFF1F242C).copy(alpha = alpha),
+    )
+}
 
 /** 아래쪽 상태 줄에 필요한 값 */
 private class WidgetStatus(val failed: Boolean, val refreshing: Boolean, val long: String, val short: String)
@@ -168,7 +194,7 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
         modifier = GlanceModifier
             .fillMaxSize()
             .appWidgetBackground()
-            .background(WidgetColors.card)
+            .background(LocalCardColor.current)
             .launcherCorner()
             .clickable(openApp),
     ) {

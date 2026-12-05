@@ -15,23 +15,29 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,11 +50,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -58,15 +67,19 @@ import io.github.guest01.aldotwidget.AldotApp
 import io.github.guest01.aldotwidget.AppContainer
 import io.github.guest01.aldotwidget.MainActivity
 import io.github.guest01.aldotwidget.R
+import io.github.guest01.aldotwidget.data.DEFAULT_WIDGET_OPACITY
 import io.github.guest01.aldotwidget.data.ThemeColor
 import io.github.guest01.aldotwidget.data.UsageLine
 import io.github.guest01.aldotwidget.data.UsageState
+import io.github.guest01.aldotwidget.data.WIDGET_OPACITY_RANGE
 import io.github.guest01.aldotwidget.data.defaultEntrIdForNewWidget
 import io.github.guest01.aldotwidget.data.lineSnapshot
 import io.github.guest01.aldotwidget.data.normalizeLineKey
+import io.github.guest01.aldotwidget.data.opacityAlpha
 import io.github.guest01.aldotwidget.data.pinnableLines
 import io.github.guest01.aldotwidget.data.pinnedEntrId
 import io.github.guest01.aldotwidget.data.snapshotEntrId
+import io.github.guest01.aldotwidget.data.widgetOpacity
 import io.github.guest01.aldotwidget.ui.main.LineOption
 import io.github.guest01.aldotwidget.ui.main.MaxContentWidth
 import io.github.guest01.aldotwidget.ui.main.lineSubtitle
@@ -75,8 +88,10 @@ import io.github.guest01.aldotwidget.ui.settings.AppIcon
 import io.github.guest01.aldotwidget.ui.settings.WideButton
 import io.github.guest01.aldotwidget.ui.theme.AldotTheme
 import io.github.guest01.aldotwidget.ui.theme.AldotWidgetTheme
+import io.github.guest01.aldotwidget.ui.theme.ThemeColorPicker
 import io.github.guest01.aldotwidget.work.RefreshWorker
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * 위젯 하나에 보여 줄 회선을 고르는 화면 (v1.2.0).
@@ -116,20 +131,21 @@ class WidgetConfigActivity : ComponentActivity() {
         val container = (applicationContext as AldotApp).container
         setContent {
             val settings by container.settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
-            AldotWidgetTheme(themeColor = settings?.themeColor ?: ThemeColor.DEFAULT) {
+            val appThemeColor = settings?.themeColor ?: ThemeColor.DEFAULT
+            AldotWidgetTheme(themeColor = appThemeColor) {
                 val state by container.usageStore.state.collectAsStateWithLifecycle(initialValue = null)
                 val scope = rememberCoroutineScope()
-                val save: (String?, List<String>) -> Unit = { entrId, refreshKeys ->
+                val save: (ConfigSelection) -> Unit = { selection ->
                     scope.launch {
-                        applySelection(container, appWidgetId, entrId, refreshKeys)
+                        applySelection(container, appWidgetId, selection)
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                         finish()
                     }
                 }
-                val openApp: () -> Unit = {
+                val openApp: (ConfigSelection) -> Unit = { selection ->
                     scope.launch {
                         // 앱을 열어 로그인하게 하더라도 위젯은 기본값(앱 선택 따라가기)으로 남겨 둔다
-                        applySelection(container, appWidgetId, null, emptyList())
+                        applySelection(container, appWidgetId, selection.copy(entrId = null, refreshKeys = emptyList()))
                         startActivity(Intent(this@WidgetConfigActivity, MainActivity::class.java))
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                         finish()
@@ -139,6 +155,7 @@ class WidgetConfigActivity : ComponentActivity() {
                     state = state,
                     appWidgetId = appWidgetId,
                     isNewWidget = isNewWidget,
+                    appThemeColor = appThemeColor,
                     onSave = save,
                     onOpenApp = openApp,
                 )
@@ -147,18 +164,17 @@ class WidgetConfigActivity : ComponentActivity() {
     }
 
     /**
-     * 고른 회선과 `↻` 때 함께 새로고침할 회선들을 이 위젯에 저장하고 위젯을 다시 그린다.
-     * [entrId]가 null이면 "앱에서 고른 회선 따라가기"라서 새로고침 대상 지정도 함께 지운다 (v1.3.0).
+     * 고른 회선과 `↻` 때 함께 새로고침할 회선들, 막대 색과 배경 불투명도를 이 위젯에 저장하고 위젯을 다시 그린다.
+     * [ConfigSelection.entrId]가 null이면 "앱에서 고른 회선 따라가기"라서 새로고침 대상 지정도 함께 지운다 (v1.3.0).
      */
     private suspend fun applySelection(
         container: AppContainer,
         appWidgetId: Int,
-        entrId: String?,
-        refreshKeys: List<String> = emptyList(),
+        selection: ConfigSelection,
     ) {
-        val normalized = normalizeLineKey(entrId)
+        val normalized = normalizeLineKey(selection.entrId)
         // 표시 회선을 고르지 않았으면(따라가기) 새로고침 대상도 따로 두지 않는다
-        val targets = if (normalized == null) emptySet() else refreshKeys.mapNotNull(::normalizeLineKey).toSet()
+        val targets = if (normalized == null) emptySet() else selection.refreshKeys.mapNotNull(::normalizeLineKey).toSet()
         var needsRefresh = false
         var missingTargets: Set<String>? = null
         container.usageStore.update { state ->
@@ -175,7 +191,18 @@ class WidgetConfigActivity : ComponentActivity() {
             // 체크한 회선이 있으면 그 회선들만 빨리 받는다. 표시 회선의 값이 아직 없으면 그것도 함께
             missingTargets = if (!needsRefresh) null
             else (targets + listOfNotNull(normalized.takeIf { shownMissing })).toSet().takeIf { it.isNotEmpty() }
-            state.copy(widgetLines = widgetLines, widgetRefreshLines = widgetRefreshLines)
+            // 막대 색과 배경 불투명도 (v1.4.0). 기본값(색 = 앱 테마 따라가기, 100%)이면 저장하지 않는다
+            val widgetColors = state.widgetColors.toMutableMap()
+            if (selection.color == null) widgetColors.remove(appWidgetId) else widgetColors[appWidgetId] = selection.color
+            val widgetOpacities = state.widgetOpacities.toMutableMap()
+            if (selection.opacity >= DEFAULT_WIDGET_OPACITY) widgetOpacities.remove(appWidgetId)
+            else widgetOpacities[appWidgetId] = selection.opacity.coerceIn(WIDGET_OPACITY_RANGE)
+            state.copy(
+                widgetLines = widgetLines,
+                widgetRefreshLines = widgetRefreshLines,
+                widgetColors = widgetColors,
+                widgetOpacities = widgetOpacities,
+            )
         }
         // 이 회선의 사용량을 바로 받아 오게 한다. 걸어 둔 작업은 끝날 때 "갱신 중" 표시를 스스로 지우므로
         // (UsageSync.workerRefresh), 여기서 따로 상태를 건드리지 않아도 된다
@@ -192,6 +219,17 @@ class WidgetConfigActivity : ComponentActivity() {
 }
 
 /**
+ * 위젯 설정 화면에서 고른 값들 (v1.4.0). "저장"을 누를 때 한꺼번에 넘긴다.
+ * [color]가 null이면 앱 테마 색을 따라가고, [opacity]가 100이면 완전 불투명(기본값)이다.
+ */
+private data class ConfigSelection(
+    val entrId: String?,
+    val refreshKeys: List<String>,
+    val color: ThemeColor?,
+    val opacity: Int,
+)
+
+/**
  * 회선 선택 화면. [state]가 아직 없으면(저장소를 읽는 중) 고리만 보여 준다.
  * 지금 지정된 회선은 처음 읽은 상태에서 한 번만 기억한다 (새로고침으로 상태가 바뀌어도 사용자가 누른 선택을 지우지 않는다).
  *
@@ -203,14 +241,18 @@ private fun WidgetConfigScreen(
     state: UsageState?,
     appWidgetId: Int,
     isNewWidget: Boolean,
-    onSave: (String?, List<String>) -> Unit,
-    onOpenApp: () -> Unit,
+    appThemeColor: ThemeColor,
+    onSave: (ConfigSelection) -> Unit,
+    onOpenApp: (ConfigSelection) -> Unit,
 ) {
     val colors = AldotTheme.colors
     // 화면을 돌려도 고르던 값이 유지되게 한다
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     // `↻` 때 함께 새로고침할 회선들 (v1.3.0)
     var refreshKeys by rememberSaveable { mutableStateOf(emptyList<String>()) }
+    // 이 위젯의 막대 색과 배경 불투명도 (v1.4.0). 색 null = 앱 테마 따라가기
+    var chosenColor by rememberSaveable { mutableStateOf<ThemeColor?>(null) }
+    var opacity by rememberSaveable { mutableStateOf(DEFAULT_WIDGET_OPACITY) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (!initialized && state != null) {
@@ -222,9 +264,13 @@ private fun WidgetConfigScreen(
                 // 계정에서 사라진 회선은 체크 목록에도 남기지 않는다
                 .filter { key -> state.lines.any { normalizeLineKey(it.entrId) == key } }
             refreshKeys = saved.takeIf { it.isNotEmpty() } ?: listOfNotNull(normalizeLineKey(chosen))
+            chosenColor = state.widgetColors[appWidgetId]
+            opacity = state.widgetOpacity(appWidgetId)
             initialized = true
         }
     }
+    // 저장할 때 한꺼번에 넘길 값
+    val selection = ConfigSelection(chosen, refreshKeys, chosenColor, opacity)
     val lines = state?.let { pinnableLines(it) }.orEmpty()
 
     Surface(color = colors.bg, modifier = Modifier.fillMaxSize()) {
@@ -272,16 +318,26 @@ private fun WidgetConfigScreen(
                             }
                         }
                     }
+                    // 막대 색과 배경 불투명도 (v1.4.0). 회선·로그인과 상관없는 모양 설정이라 늘 보여 준다
+                    if (state != null) {
+                        Appearance(
+                            appThemeColor = appThemeColor,
+                            color = chosenColor,
+                            onColor = { chosenColor = it },
+                            opacity = opacity,
+                            onOpacity = { opacity = it },
+                        )
+                    }
                 }
             }
             Column(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth()) {
                 if (state != null && lines.isEmpty()) {
                     // 로그인 전: 위젯 배치를 막지 않으면서 앱에서 로그인하도록 안내한다
-                    WideButton("앱에서 고른 회선 따라가기", primary = true, onClick = { onSave(null, emptyList()) })
+                    WideButton("앱에서 고른 회선 따라가기", primary = true, onClick = { onSave(selection.copy(entrId = null, refreshKeys = emptyList())) })
                     Spacer(Modifier.height(8.dp))
-                    WideButton("앱 열기", primary = false, onClick = onOpenApp)
+                    WideButton("앱 열기", primary = false, onClick = { onOpenApp(selection) })
                 } else {
-                    WideButton("저장", primary = true, enabled = state != null, onClick = { onSave(chosen, refreshKeys) })
+                    WideButton("저장", primary = true, enabled = state != null, onClick = { onSave(selection) })
                 }
                 Text(
                     "위젯을 놓은 뒤에도 왼쪽 위 통신사 이름을 누르면 여기로 돌아와요",
@@ -301,7 +357,7 @@ private fun Header() {
         Column(Modifier.padding(start = 12.dp)) {
             Text("위젯에 표시할 회선", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.ExtraBold, color = colors.text)
             Text(
-                "홈 화면의 위젯마다 다른 회선을 보여 줄 수 있어요",
+                "홈 화면의 위젯마다 회선과 색을 다르게 고를 수 있어요",
                 fontSize = 13.sp, lineHeight = 18.sp, color = colors.sub, modifier = Modifier.padding(top = 2.dp),
             )
         }
@@ -464,5 +520,154 @@ private fun SectionLabel(text: String) {
     Text(
         text, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = AldotTheme.colors.muted,
         modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+    )
+}
+
+/**
+ * 막대 색과 배경 불투명도 (v1.4.0).
+ *
+ * 회선과 상관없이 그 위젯의 모양만 바꾸는 설정이라, 회선을 고르지 않은 위젯(앱 회선 따라가기)에서도 보여 준다.
+ * - 막대 색: "앱 테마 색 따라가기"(기본) 또는 12색 중 하나
+ * - 배경 불투명도: 슬라이더와 숫자 직접 입력, 0%(완전 투명)~100%(불투명)
+ */
+@Composable
+private fun Appearance(
+    appThemeColor: ThemeColor,
+    color: ThemeColor?,
+    onColor: (ThemeColor?) -> Unit,
+    opacity: Int,
+    onOpacity: (Int) -> Unit,
+) {
+    val colors = AldotTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        SectionLabel("막대 색")
+        FollowThemeOption(selected = color == null, appThemeColor = appThemeColor, onClick = { onColor(null) })
+        ThemeColorPicker(
+            selected = color,
+            onSelect = { onColor(it) },
+            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+        )
+        Text(
+            if (color == null) "앱 테마 색(${appThemeColor.label})을 따라가요" else "${color.label}으로 보여 줘요",
+            fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+        )
+
+        SectionLabel("배경 불투명도")
+        Text(
+            "위젯 카드 바탕을 투명하게 만들어요. 낮추면 홈 화면 배경이 비쳐요",
+            fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        OpacityPreview(color = color, appThemeColor = appThemeColor, opacity = opacity)
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = opacity.toFloat(),
+                onValueChange = { onOpacity(it.roundToInt().coerceIn(WIDGET_OPACITY_RANGE)) },
+                valueRange = WIDGET_OPACITY_RANGE.first.toFloat()..WIDGET_OPACITY_RANGE.last.toFloat(),
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(10.dp))
+            OpacityField(opacity = opacity, onOpacity = onOpacity)
+        }
+    }
+}
+
+/** "앱 테마 색 따라가기" 줄. 회선의 "앱에서 고른 회선 따라가기"와 같은 모양으로 둔다 */
+@Composable
+private fun FollowThemeOption(selected: Boolean, appThemeColor: ThemeColor, onClick: () -> Unit) {
+    val colors = AldotTheme.colors
+    val swatch = Color(if (colors.isDark) appThemeColor.night else appThemeColor.day)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) colors.stage else colors.bg)
+            .clickable(role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(colors.segment),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.size(16.dp).clip(CircleShape).background(swatch))
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                "앱 테마 색 따라가기", fontSize = 15.sp, lineHeight = 20.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                "앱에서 테마 색을 바꾸면 이 위젯도 함께 바뀌어요",
+                fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (selected) {
+            Icon(painterResource(R.drawable.ic_check), contentDescription = "선택됨", tint = colors.accent, modifier = Modifier.size(20.dp))
+        }
+    }
+}
+
+/**
+ * 배경 불투명도를 눈으로 확인하는 작은 미리보기.
+ * 카드 바탕을 같은 불투명도로 덮어, 낮출수록 뒤의 회색 띠가 비치는 것을 바로 알 수 있게 한다.
+ */
+@Composable
+private fun OpacityPreview(color: ThemeColor?, appThemeColor: ThemeColor, opacity: Int) {
+    val colors = AldotTheme.colors
+    val theme = color ?: appThemeColor
+    val accent = Color(if (colors.isDark) theme.night else theme.day)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(76.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.segment)
+            .padding(10.dp),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.bg.copy(alpha = opacityAlpha(opacity)))
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text("데이터 남음", fontSize = 11.sp, lineHeight = 15.sp, color = colors.sub, maxLines = 1)
+            Text("5.2 GB", fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold, color = colors.text, maxLines = 1)
+            Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(colors.line)) {
+                Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight().clip(CircleShape).background(accent))
+            }
+        }
+    }
+}
+
+/** 불투명도를 숫자로 직접 입력하는 칸 (0~100). 슬라이더와 같은 값을 본다 */
+@Composable
+private fun OpacityField(opacity: Int, onOpacity: (Int) -> Unit) {
+    val colors = AldotTheme.colors
+    // 직접 치는 동안에는 친 글자를 그대로 보여 주고, 슬라이더로 값이 바뀌면 칸도 따라간다
+    var text by rememberSaveable { mutableStateOf(opacity.toString()) }
+    LaunchedEffect(opacity) {
+        if (text.isNotEmpty() && text.toIntOrNull() != opacity) text = opacity.toString()
+    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { raw ->
+            val digits = raw.filter { it.isDigit() }.take(3)
+            text = digits
+            // 빈 칸은 0%로 본다 (지우고 다시 치는 동안 슬라이더가 따라온다)
+            onOpacity(digits.toIntOrNull()?.coerceIn(WIDGET_OPACITY_RANGE) ?: WIDGET_OPACITY_RANGE.first)
+        },
+        modifier = Modifier.width(94.dp),
+        singleLine = true,
+        textStyle = androidx.compose.ui.text.TextStyle(
+            fontSize = 15.sp, textAlign = TextAlign.Center, color = colors.text,
+        ),
+        suffix = { Text("%", fontSize = 13.sp, color = colors.sub) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
     )
 }

@@ -30,4 +30,14 @@ class SettingsParsingTest {
         assertEquals(RefreshInterval.DEFAULT, settings.refreshInterval)
         assertEquals(ThemeColor.DEFAULT, settings.themeColor)
     }
+
+    @Test
+    fun `12색은 모두 저장한 이름 그대로 읽힌다`() {
+        // v1.4.0에서 4색에서 12색으로 늘어난 색들도 이름으로 저장된다
+        for (color in ThemeColor.entries) {
+            val prefs = mutablePreferencesOf(SettingsKeys.THEME_COLOR to color.name)
+            assertEquals(color, appSettingsFrom(prefs).themeColor)
+        }
+        assertEquals(ThemeColor.SLATE, appSettingsFrom(mutablePreferencesOf(SettingsKeys.THEME_COLOR to "SLATE")).themeColor)
+    }
 }

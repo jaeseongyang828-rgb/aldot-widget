@@ -32,6 +32,9 @@ abstract class LineAwareWidgetReceiver : GlanceAppWidgetReceiver() {
                         widgetLines = state.widgetLines.filterKeys { it !in removed },
                         // 그 위젯에서 체크해 둔 새로고침 대상도 같이 지운다 (v1.3.0)
                         widgetRefreshLines = state.widgetRefreshLines.filterKeys { it !in removed },
+                        // 그 위젯에 고른 막대 색과 배경 불투명도도 같이 지운다 (v1.4.0)
+                        widgetColors = state.widgetColors.filterKeys { it !in removed },
+                        widgetOpacities = state.widgetOpacities.filterKeys { it !in removed },
                     )
                 }
             }.onFailure { Log.w(TAG, "widget line cleanup failed", it) }

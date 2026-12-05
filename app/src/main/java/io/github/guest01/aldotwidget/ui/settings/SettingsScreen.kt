@@ -200,9 +200,17 @@ fun SettingsScreen(
 
                 SectionTitle("꾸미기", modifier = Modifier.padding(top = 20.dp))
                 ActionRow(R.drawable.ic_palette, "테마 색") {
-                    // 동그라미(24dp)는 누르는 영역(44dp) 가운데 있어서, 마지막 동그라미가 오른쪽 줄에 맞도록 민다
-                    ThemeColorPicker(themeColor, onThemeColorChange, Modifier.offset(x = 10.dp))
+                    Text(
+                        themeColor.label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
+                        color = colors.sub,
+                    )
                 }
+                // 12색(v1.4.0)이라 한 줄에 다 들어가지 않아 이름 줄 아래에 두 줄로 놓는다
+                ThemeColorPicker(
+                    selected = themeColor,
+                    onSelect = onThemeColorChange,
+                    modifier = Modifier.padding(start = 44.dp, top = 2.dp, bottom = 4.dp),
+                )
 
                 SectionTitle("도움", modifier = Modifier.padding(top = 20.dp))
                 LinkRow(

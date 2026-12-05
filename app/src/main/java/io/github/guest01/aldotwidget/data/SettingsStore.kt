@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 import java.io.IOException
 
 /**
@@ -33,16 +34,26 @@ enum class RefreshInterval(val minutes: Long, val label: String) {
 }
 
 /**
- * 테마 색. 앱과 홈 화면 위젯이 함께 쓴다.
+ * 테마 색. 앱과 홈 화면 위젯이 함께 쓴다 (v1.4.0에서 4색 → 12색).
  * day: 밝은 화면의 강조색이자 버튼 바탕(흰 글자가 읽히는 진한 색).
  * night: 어두운 화면에서 글자·막대에 쓰는 같은 계열의 밝은 색.
  * 대비를 시안에서 확인한 색들이라, 아무 색이나 고르는 대신 이 중에서만 고르게 한다.
+ * (day 색은 흰 글자 대비 5:1 이상, night 색은 어두운 바탕(#101318) 대비 7:1 이상)
  */
+@Serializable
 enum class ThemeColor(val label: String, val day: Long, val night: Long) {
     BLUE("파랑", 0xFF1B64DA, 0xFF7FB0FF),
+    SKY("하늘", 0xFF0A6E9E, 0xFF7CD0F0),
+    MINT("민트", 0xFF0B7A6E, 0xFF66E0CE),
     GREEN("초록", 0xFF0B7A55, 0xFF5FD3A6),
+    LIME("연두", 0xFF5A6E00, 0xFFCDE86B),
+    AMBER("노랑", 0xFF8A5A00, 0xFFFFD166),
+    ORANGE("주황", 0xFFC2410C, 0xFFFF9F70),
+    RED("빨강", 0xFFC0242C, 0xFFFF8A8A),
+    PINK("분홍", 0xFFC2185B, 0xFFFF9ECB),
     PURPLE("보라", 0xFF5B47D6, 0xFFA99BFF),
-    ORANGE("주황", 0xFFC2410C, 0xFFFF9F70);
+    INDIGO("남색", 0xFF39409E, 0xFFAAB0FF),
+    SLATE("회색", 0xFF4E5968, 0xFFB0B8C1);
 
     companion object {
         val DEFAULT = BLUE
