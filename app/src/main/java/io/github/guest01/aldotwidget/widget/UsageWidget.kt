@@ -69,6 +69,7 @@ import io.github.guest01.aldotwidget.data.pinnedEntrId
 import io.github.guest01.aldotwidget.data.sampleSnapshot
 import io.github.guest01.aldotwidget.data.snapshotForWidget
 import io.github.guest01.aldotwidget.data.widgetLineInfo
+import io.github.guest01.aldotwidget.data.widgetPhone
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -154,6 +155,8 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
     // 이 위젯에 지정된 회선(v1.2.0). null이면 앱에서 고른 회선을 따른다
     val lineInfo = state?.widgetLineInfo(appWidgetId)
     val snapshot = state?.snapshotForWidget(appWidgetId)
+    // 이 위젯이 보여 주는 회선의 마스킹 번호 (v1.3.2). 같은 통신사의 회선을 구분하는 데 쓴다
+    val phone = state?.widgetPhone(appWidgetId)
     // 위젯 왼쪽 위 이름을 누르면 회선 선택 화면을 연다 (그 위젯의 appWidgetId를 함께 넘긴다)
     val configAction = appWidgetId?.let { configureAction(context, it) }
     // 위젯 본문을 누르면 앱이 열린다. 이 위젯에 지정된 회선을 함께 넘겨 앱이 그 회선을 바로 보여 준다 (v1.2.2)
@@ -191,9 +194,9 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
                 val lineName = if (lineInfo != null) snapshot.partnerName ?: lineInfo.name else null
                 when (layout) {
                     WidgetLayout.TINY -> Tiny(snapshot, status, size, refresh)
-                    WidgetLayout.COMPACT -> Compact(snapshot, status, size, lineName, configAction)
-                    WidgetLayout.SQUARE -> Square(snapshot, status, size, lineName, configAction)
-                    WidgetLayout.WIDE -> Wide(snapshot, status, size, lineName, configAction)
+                    WidgetLayout.COMPACT -> Compact(snapshot, status, size, lineName, configAction, phone)
+                    WidgetLayout.SQUARE -> Square(snapshot, status, size, lineName, configAction, phone)
+                    WidgetLayout.WIDE -> Wide(snapshot, status, size, lineName, configAction, phone)
                 }
                 // 1×1은 아래 시각 줄이 새로고침 버튼이다
                 if (!tiny) CornerRefresh(status.refreshing, refresh)
@@ -333,7 +336,14 @@ private val TINY_STATUS_HEIGHT = 20.dp
 
 /** 2×1: 왼쪽 고리(남은 %), 오른쪽 남은 용량과 상태 */
 @Composable
-private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize, lineName: String?, configAction: Action?) {
+private fun Compact(
+    snapshot: UsageSnapshot,
+    status: WidgetStatus,
+    size: DpSize,
+    lineName: String?,
+    configAction: Action?,
+    phone: String?,
+) {
     Row(
         modifier = GlanceModifier.fillMaxSize().padding(CONTENT_PADDING),
         verticalAlignment = Alignment.CenterVertically,
@@ -365,9 +375,13 @@ private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize,
                     Text(" $unit", style = valueStyle(13), maxLines = 1, modifier = GlanceModifier.padding(bottom = 2.dp))
                 }
             }
-            // 2×1은 높이가 100dp 남짓이라 쓴 양까지 넣을 자리가 좁다. 높이가 넉넉할 때만 한 줄 더 보여 준다
-            if (data != null && size.height >= COMPACT_USED_HEIGHT) {
-                Text("사용 ${UsageFormat.dataKb(data.used)}", style = subStyle(10), maxLines = 1)
+            // 2×1은 높이가 100dp 남짓이고 고리 옆 글자 자리가 70dp 남짓이라 한 줄만 더 넣을 수 있다.
+            // 같은 통신사의 회선을 구분하는 번호를 먼저 보여 주고(v1.3.2), 번호를 모를 때만 쓴 양을 보여 준다.
+            // 높이가 모자라는 미리보기(80dp)에서는 두 줄 다 넣지 않는다
+            when {
+                phone != null && size.height >= COMPACT_USED_HEIGHT -> Text(phone, style = subStyle(PHONE_SIZE_NARROW), maxLines = 1)
+                phone == null && data != null && size.height >= COMPACT_USED_HEIGHT ->
+                    Text("사용 ${UsageFormat.dataKb(data.used)}", style = subStyle(10), maxLines = 1)
             }
             StatusLine(status)
         }
@@ -385,6 +399,7 @@ private fun Square(
     size: DpSize,
     lineName: String?,
     configAction: Action?,
+    phone: String?,
 ) {
     // Glance는 Row·Column·Box 하나에 자식을 10개까지만 그리고 나머지는 버린다.
     // 그래서 데이터 / 음성·문자 / 상태를 묶음으로 나눈다 (한 Column에 다 넣었을 때 맨 아래 상태 줄이 사라졌다).
@@ -400,10 +415,34 @@ private fun Square(
                     NameLine(lineName ?: snapshot.partnerName ?: "알닷", configAction)
                 }
                 Spacer(GlanceModifier.height(6.dp))
-                Text("데이터 남음", style = subStyle(11))
+                // "데이터 남음" 줄 오른쪽 끝에 그 회선의 번호를 함께 쓴다 (v1.3.2).
+                // 이 줄은 오른쪽 위 새로고침 아이콘 아래라 번호가 아이콘과 겹치지 않는다
+                Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("데이터 남음", style = subStyle(11), maxLines = 1, modifier = GlanceModifier.defaultWeight())
+                    if (phone != null) Text(phone, style = subStyle(PHONE_SIZE), maxLines = 1)
+                }
             } else {
-                Box(GlanceModifier.height(20.dp), contentAlignment = Alignment.CenterStart) {
-                    if (lineName != null) NameLine(lineName, configAction) else Text("데이터 남음", style = subStyle(11))
+                // 낮은 2×2: 통신사 이름 줄 없이 이 줄에 이름과 번호를 함께 넣는다.
+                // 오른쪽 위 새로고침 아이콘 자리(약 40dp)는 비워 두고, 자리가 모자라면 이름 쪽이 줄어든다
+                Box(
+                    GlanceModifier.height(20.dp).fillMaxWidth().padding(end = CORNER_REFRESH_WIDTH),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        if (lineName != null) {
+                            Text(
+                                lineName, style = subStyle(11), maxLines = 1,
+                                modifier = (if (configAction != null) GlanceModifier.clickable(configAction) else GlanceModifier)
+                                    .defaultWeight(),
+                            )
+                        } else {
+                            Text("데이터 남음", style = subStyle(11), maxLines = 1, modifier = GlanceModifier.defaultWeight())
+                        }
+                        if (phone != null) {
+                            Spacer(GlanceModifier.width(4.dp))
+                            Text(phone, style = subStyle(PHONE_SIZE_NARROW), maxLines = 1)
+                        }
+                    }
                 }
             }
             if (data == null) {
@@ -449,12 +488,19 @@ private fun Wide(
     size: DpSize,
     lineName: String?,
     configAction: Action?,
+    phone: String?,
 ) {
     Column(GlanceModifier.fillMaxSize().padding(CONTENT_PADDING)) {
         Row(GlanceModifier.height(20.dp), verticalAlignment = Alignment.CenterVertically) {
             NameLine(lineName ?: snapshot.partnerName ?: "알닷", configAction, 12)
             Spacer(GlanceModifier.width(8.dp))
             StatusLine(status)
+        }
+        // 같은 통신사의 회선을 구분하도록 번호를 이름 아래 한 줄로 쓴다 (v1.3.2).
+        // 이름·시각과 같은 줄에 넣으면 폭이 모자라 위젯이 좁을 때 아이콘 쪽으로 밀리므로 아래 줄에 둔다
+        if (phone != null) {
+            Spacer(GlanceModifier.height(2.dp))
+            Text(phone, style = subStyle(PHONE_SIZE), maxLines = 1)
         }
         // 남는 높이는 가운데에 두어 막대들이 아래 여백(16dp)에 붙게 한다
         Spacer(GlanceModifier.defaultWeight())
@@ -468,6 +514,16 @@ private fun Wide(
 }
 
 private val CONTENT_PADDING = 16.dp
+
+/**
+ * 위젯 위쪽에 통신사 이름과 함께 쓰는 마스킹 번호의 글자 크기 (v1.3.2).
+ * 통신사 이름(11~12sp)보다 작게 써서 이름과 섞이지 않게 하고, 좁은 2×1·2×2에서는 한 단계 더 줄인다.
+ */
+private const val PHONE_SIZE = 10
+private const val PHONE_SIZE_NARROW = 9
+
+/** 오른쪽 위 새로고침 아이콘(40dp 버튼을 5dp 안쪽에)이 차지하는 폭. 맨 위 줄 글자가 그 밑으로 들어가지 않게 비운다 */
+private val CORNER_REFRESH_WIDTH = 40.dp
 
 @Composable
 private fun SmallQuotaLine(label: String, quota: Quota?, format: (Long) -> String, labelSize: Int = 12) {

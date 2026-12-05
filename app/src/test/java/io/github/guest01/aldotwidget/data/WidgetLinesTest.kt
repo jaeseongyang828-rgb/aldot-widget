@@ -143,6 +143,43 @@ class WidgetLinesTest {
     }
 
     @Test
+    fun `위젯에 함께 보여 줄 번호는 그 위젯 회선의 것을 고른다`() {
+        // 지정된 위젯은 그 회선의 번호 (앱에서 고른 회선과 달라도)
+        val state = UsageState(
+            snapshot = snapshot("010-11**-11**", "티플러스"),
+            lines = lines,
+            selectedEntrId = "E1",
+            lineSnapshots = mapOf("E2" to snapshot("010-22**-22**", "모빙")),
+            widgetLines = mapOf(7 to "E2"),
+        )
+        assertEquals("010-22**-22**", state.widgetPhone(7))
+        // 지정이 없는 위젯은 앱에서 고른 회선의 번호
+        assertEquals("010-11**-11**", state.widgetPhone(8))
+    }
+
+    @Test
+    fun `위젯 사용량에 번호가 비어 있으면 회선 목록의 번호를 쓴다`() {
+        val state = UsageState(
+            lines = lines,
+            lineSnapshots = mapOf("E2" to snapshot(phone = null, partner = "모빙")),
+            widgetLines = mapOf(7 to "E2"),
+        )
+        assertEquals("010-22**-22**", state.widgetPhone(7))
+    }
+
+    @Test
+    fun `번호를 모르는 위젯에는 다른 회선 번호를 보여 주지 않는다`() {
+        // 지정한 회선이 목록에서 사라졌으면(해지 등) 앱에서 보던 회선의 번호를 대신 쓰지 않는다
+        val state = UsageState(
+            snapshot = snapshot("010-11**-11**", "티플러스"),
+            lines = lines,
+            selectedEntrId = "E1",
+            widgetLines = mapOf(7 to "E9"),
+        )
+        assertNull(state.widgetPhone(7))
+    }
+
+    @Test
     fun `회선 선택지에는 식별값이 있는 회선만 넣는다`() {
         val state = UsageState(lines = lines + UsageLine(entrId = " ", xuserId = "X9", planName = "번호 없음"))
         assertEquals(3, pinnableLines(state).size)

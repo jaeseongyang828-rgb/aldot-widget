@@ -130,6 +130,24 @@ fun UsageState.widgetLineInfo(appWidgetId: Int?): WidgetLineInfo? {
     return WidgetLineInfo(name = name, detail = phone.takeIf { it.isNotBlank() && it != name })
 }
 
+/**
+ * 위젯 위쪽에 통신사 이름과 함께 보여 줄 마스킹 번호 (v1.3.2).
+ *
+ * 같은 통신사의 회선을 여러 개 쓰면(예: 티플러스 두 회선) 이름만으로는 그 위젯이 어느 회선인지
+ * 구분되지 않는다. 그 위젯이 그리는 사용량에 번호가 없으면 위젯에 지정된 회선(지정이 없으면 앱에서
+ * 고른 회선)의 회선 목록에서 찾는다. 번호를 끝내 모르면 null이라 이름만 그린다.
+ */
+fun UsageState.widgetPhone(appWidgetId: Int?): String? {
+    val pinned = pinnedEntrId(appWidgetId)
+    val line = if (pinned != null) {
+        lines.firstOrNull { normalizeLineKey(it.entrId) == pinned }
+    } else {
+        activeLine
+    }
+    return snapshotForWidget(appWidgetId)?.phoneMasked.carrierOrNull()
+        ?: line?.phoneMasked.carrierOrNull()
+}
+
 /** 위젯 회선 선택에서 고를 수 있는 회선: entrId를 알아야 그 회선으로 조회할 수 있다 */
 fun pinnableLines(state: UsageState): List<UsageLine> =
     state.lines.filter { normalizeLineKey(it.entrId) != null }

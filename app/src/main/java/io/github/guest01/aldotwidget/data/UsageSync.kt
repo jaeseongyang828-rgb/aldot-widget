@@ -197,10 +197,17 @@ class UsageSync(
                     state.widgetLines.values.mapNotNull(::normalizeLineKey) +
                     // 위젯에서 체크만 하고 다른 위젯에 표시하지 않은 회선도 계속 보관한다 (v1.3.0)
                     state.widgetRefreshLines.values.flatten().mapNotNull(::normalizeLineKey)
+                // v1.3.2: 이번 응답에 통신사 이름이 비어 있어도 예전에 알아 둔 이름을 잃지 않게 채운다
+                // (위젯 제목이 통신사 이름 대신 요금제 이름으로 바뀌는 것을 막는다)
+                val lines = fetch.lines.map { it.keepingCarrierName(state.lineOf(it.entrId)) }
+                val fetchedLine = lines.firstOrNull { normalizeLineKey(it.entrId) == normalizeLineKey(fetch.entrId) }
+                val snapshot = fetch.snapshot
+                    .keepingPartnerName(state.previousSnapshotOf(fetch.entrId))
+                    .withPartnerName(fetchedLine?.carrierName)
                 state.copy(
-                    snapshot = fetch.snapshot,
+                    snapshot = snapshot,
                     // 회선 목록과 지금 보고 있는 회선도 함께 저장한다 (다음 조회와 화면의 회선 선택에 쓴다)
-                    lines = fetch.lines,
+                    lines = lines,
                     selectedEntrId = fetch.entrId,
                     lineSnapshots = state.lineSnapshots.filterKeys { normalizeLineKey(it) in keep },
                     status = SyncStatus.OK,
@@ -277,7 +284,11 @@ class UsageSync(
             fetch = { line -> repository.fetchUsageForLine(line) },
             onSnapshot = { entrId, snapshot ->
                 // 회선 하나가 성공할 때마다 바로 저장한다: 뒤 회선에서 실패해도 이미 받은 값은 남는다
-                store.update { it.copy(lineSnapshots = it.lineSnapshots + (entrId to snapshot)) }
+                // (이번 응답에 통신사 이름이 비어 있어도 예전에 알아 둔 이름은 지키다, v1.3.2)
+                store.update { state ->
+                    val kept = state.keepingPartnerName(entrId, snapshot)
+                    state.copy(lineSnapshots = state.lineSnapshots + (entrId to kept))
+                }
                 // 그 위젯이 바로 새 수치로 바뀌게 한다 (다 받을 때까지 기다리지 않는다)
                 updateWidgets()
             },
@@ -341,10 +352,12 @@ class UsageSync(
                     continue
                 }
                 store.update { state ->
+                    // 이번 응답에 통신사 이름이 비어 있어도 예전에 알아 둔 이름을 지킨다 (v1.3.2)
+                    val kept = state.keepingPartnerName(key, snapshot)
                     state.copy(
-                        lineSnapshots = state.lineSnapshots + (key to snapshot),
+                        lineSnapshots = state.lineSnapshots + (key to kept),
                         // 앱에서 보고 있던 회선을 받았으면 앱 화면의 값도 같이 바꾼다
-                        snapshot = if (key == appKey) snapshot else state.snapshot,
+                        snapshot = if (key == appKey) kept else state.snapshot,
                         status = SyncStatus.OK,
                         errorMessage = null,
                     )

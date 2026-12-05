@@ -308,6 +308,78 @@ class UsageSyncRefreshingTest {
     }
 
     @Test
+    fun `통신사 이름이 빈 응답으로 갱신해도 저장된 통신사 이름을 유지한다`() {
+        // 알닷 회선 목록이 통신사 이름(mvnopPtnNm)을 빈 값으로 보내면, 그대로 저장할 때 위젯 제목이
+        // 통신사 이름 대신 요금제 이름으로 바뀐다. 이미 알아 둔 이름을 지켜야 한다 (v1.3.2)
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot(),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+            )
+        )
+        val gateway = FakeGateway(
+            lines = lines.map { it.copy(carrierName = null) },
+            snapshot = snapshot().copy(partnerName = null),
+        )
+        val sync = syncWith(store, gateway, { })
+
+        val status = runBlocking { sync.refresh() }
+
+        assertEquals(SyncStatus.OK, status)
+        assertEquals("위젯 제목이 요금제 이름으로 바뀌지 않게 통신사 이름을 지켜야 한다", "티플러스", store.current.snapshot?.partnerName)
+        assertEquals(listOf("티플러스", "모빙"), store.current.lines.map { it.carrierName })
+    }
+
+    @Test
+    fun `위젯 회선을 통신사 이름 없이 받아도 예전 이름을 유지한다`() {
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot(),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+                lineSnapshots = mapOf("E2" to snapshot("010-22**-22**", used = 2_000).copy(partnerName = "모빙")),
+                widgetLines = mapOf(1 to "E2"),
+            )
+        )
+        val gateway = FakeGateway(lines, snapshot().copy(partnerName = null)) { line ->
+            snapshot(line.phoneMasked, used = 7_000).copy(partnerName = null)
+        }
+        val sync = syncWith(store, gateway, { })
+
+        runBlocking { sync.refresh() }
+
+        assertEquals("모빙", store.current.lineSnapshot("E2")?.partnerName)
+        assertEquals(7_000L, store.current.lineSnapshot("E2")?.data?.used)
+    }
+
+    @Test
+    fun `체크한 회선만 갱신할 때도 통신사 이름을 유지한다`() {
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot(),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+                lineSnapshots = mapOf("E2" to snapshot("010-22**-22**", used = 2_000).copy(partnerName = "모빙")),
+                widgetRefreshLines = mapOf(1 to setOf("E1", "E2")),
+            )
+        )
+        val gateway = FakeGateway(lines, snapshot()) { line ->
+            snapshot(line.phoneMasked, used = 7_000).copy(partnerName = null)
+        }
+        val sync = syncWith(store, gateway, { })
+
+        runBlocking { sync.workerRefresh(fromBackground = false, targetEntrIds = listOf("E1", "E2")) }
+
+        // 앱에서 보던 회선(E1)과 위젯 회선(E2) 모두 예전 통신사 이름을 지킨다
+        assertEquals("티플러스", store.current.snapshot?.partnerName)
+        assertEquals("모빙", store.current.lineSnapshot("E2")?.partnerName)
+    }
+
+    @Test
     fun `체크도 표시 회선도 없는 위젯은 전체 갱신을 건다`() {
         val store = MemoryStore(
             UsageState(
