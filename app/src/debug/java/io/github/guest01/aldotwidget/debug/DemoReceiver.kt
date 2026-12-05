@@ -120,7 +120,13 @@ class DemoReceiver : BroadcastReceiver() {
                         )
                         else -> current.snapshot ?: sample
                     }
-                    val base = UsageState(snapshot = snapshot, status = SyncStatus.OK)
+                    // 위젯에 지정한 회선(멀티 위젯 시험)은 샘플 상태로 바꾸어도 그대로 둔다
+                    val base = UsageState(
+                        snapshot = snapshot,
+                        status = SyncStatus.OK,
+                        lines = current.lines,
+                        widgetLines = current.widgetLines,
+                    )
                     when (state) {
                         "refreshing" -> base.copy(refreshingSince = now, lastRequestedAt = now)
                         "error" -> base.copy(status = SyncStatus.ERROR, errorMessage = ErrorText.UNREACHABLE)

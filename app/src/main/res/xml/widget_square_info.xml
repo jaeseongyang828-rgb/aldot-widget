@@ -12,4 +12,6 @@
     android:minResizeHeight="40dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:configure="io.github.guest01.aldotwidget.widget.WidgetConfigActivity"
+    android:widgetFeatures="reconfigurable" />

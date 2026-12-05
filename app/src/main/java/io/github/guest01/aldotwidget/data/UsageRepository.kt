@@ -30,9 +30,15 @@ class UsageRepository(private val api: AldotApi) {
     suspend fun fetchUsage(selectedEntrId: String? = null): UsageFetch {
         val lines = api.lineInfo().entrSvcList.toUsageLines()
         val line = pickLine(lines, selectedEntrId) ?: throw AldotException.NoLine()
-        val realTime = api.realTime(line.entrId, line.xuserId)
-        return UsageFetch(realTime.toSnapshot(line, Instant.now()), lines, line.entrId)
+        return UsageFetch(fetchUsageForLine(line), lines, line.entrId)
     }
+
+    /**
+     * 이미 받아 둔 회선 목록의 한 줄로 그 회선의 사용량만 조회한다 (v1.2.0).
+     * 회선 목록 API를 다시 부르지 않아 위젯 회선 여러 개를 이어서 받을 때 빠르다 (WidgetLineSync).
+     */
+    suspend fun fetchUsageForLine(line: UsageLine): UsageSnapshot =
+        api.realTime(line.entrId, line.xuserId).toSnapshot(line, Instant.now())
 
     /** 로그인을 2시간 연장한다. */
     suspend fun extendSession() = api.refreshSession()

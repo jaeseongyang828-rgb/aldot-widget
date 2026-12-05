@@ -1,6 +1,9 @@
 package io.github.guest01.aldotwidget.widget
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.compose.runtime.Composable
@@ -21,13 +24,15 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
+import androidx.glance.action.Action
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.CircularProgressIndicator
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.action.actionStartActivity as actionStartActivityIntent
 import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -51,6 +56,7 @@ import androidx.glance.text.TextStyle
 import io.github.guest01.aldotwidget.AldotApp
 import io.github.guest01.aldotwidget.MainActivity
 import io.github.guest01.aldotwidget.R
+import io.github.guest01.aldotwidget.WidgetOpen
 import io.github.guest01.aldotwidget.data.Quota
 import io.github.guest01.aldotwidget.data.RefreshPolicy
 import io.github.guest01.aldotwidget.data.SyncStatus
@@ -58,7 +64,11 @@ import io.github.guest01.aldotwidget.data.ThemeColor
 import io.github.guest01.aldotwidget.data.UsageFormat
 import io.github.guest01.aldotwidget.data.UsageSnapshot
 import io.github.guest01.aldotwidget.data.UsageState
+import io.github.guest01.aldotwidget.data.WidgetLineInfo
+import io.github.guest01.aldotwidget.data.pinnedEntrId
 import io.github.guest01.aldotwidget.data.sampleSnapshot
+import io.github.guest01.aldotwidget.data.snapshotForWidget
+import io.github.guest01.aldotwidget.data.widgetLineInfo
 import java.time.Instant
 import java.time.ZoneId
 import kotlin.math.roundToInt
@@ -86,6 +96,9 @@ class UsageWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         // 런처가 알려 준 실제 크기 (레이아웃 기준값을 정할 때 참고). adb logcat -s AldotWidget
         Log.d(TAG, "sizes=${GlanceAppWidgetManager(context).getAppWidgetSizes(id)}")
+        // 이 위젯의 appWidgetId. 위젯마다 지정한 회선(widgetLines)을 찾는 키다.
+        // 미리보기처럼 등록되지 않은 GlanceId면 예외가 나므로, 그때는 앱에서 고른 회선을 그린다
+        val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrNull()
         val container = (context.applicationContext as AldotApp).container
         // 처음 그릴 때부터 고른 색이 나오도록 설정을 먼저 읽어 둔다
         val initialSettings = container.settingsStore.current()
@@ -93,7 +106,7 @@ class UsageWidget : GlanceAppWidget() {
             val state by container.usageStore.state.collectAsState(initial = null)
             val settings by container.settingsStore.settings.collectAsState(initial = initialSettings)
             CompositionLocalProvider(LocalAccent provides accentOf(settings.themeColor)) {
-                UsageWidgetContent(state)
+                UsageWidgetContent(state, appWidgetId)
             }
         }
     }
@@ -133,10 +146,18 @@ private fun accentOf(color: ThemeColor) = ColorProvider(day = Color(color.day), 
 private class WidgetStatus(val failed: Boolean, val refreshing: Boolean, val long: String, val short: String)
 
 @Composable
-private fun UsageWidgetContent(state: UsageState?) {
+private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
     val size = LocalSize.current
     val layout = WidgetLayout.of(size)
     val tiny = layout == WidgetLayout.TINY
+    val context = LocalContext.current
+    // 이 위젯에 지정된 회선(v1.2.0). null이면 앱에서 고른 회선을 따른다
+    val lineInfo = state?.widgetLineInfo(appWidgetId)
+    val snapshot = state?.snapshotForWidget(appWidgetId)
+    // 위젯 왼쪽 위 이름을 누르면 회선 선택 화면을 연다 (그 위젯의 appWidgetId를 함께 넘긴다)
+    val configAction = appWidgetId?.let { configureAction(context, it) }
+    // 위젯 본문을 누르면 앱이 열린다. 이 위젯에 지정된 회선을 함께 넘겨 앱이 그 회선을 바로 보여 준다 (v1.2.2)
+    val openApp = openAppAction(context, appWidgetId, state?.pinnedEntrId(appWidgetId))
 
     Box(
         modifier = GlanceModifier
@@ -144,14 +165,18 @@ private fun UsageWidgetContent(state: UsageState?) {
             .appWidgetBackground()
             .background(WidgetColors.card)
             .launcherCorner()
-            .clickable(actionStartActivity<MainActivity>()),
+            .clickable(openApp),
     ) {
-        val snapshot = state?.snapshot
         when {
             // 위젯 글자는 줄바꿈 규칙을 정할 수 없어서 1×1에서는 한 줄에 들어가는 짧은 문구를 쓴다
             state == null -> Message(tiny, if (tiny) "불러오는 중" else "불러오는 중…")
             state.status == SyncStatus.NEED_LOGIN ->
                 if (tiny) Message(true, "로그인 필요", "눌러서 열기") else Message(false, "로그인이 필요해요", "눌러서 앱 열기")
+            // 회선을 지정했는데 그 회선의 사용량을 아직 받은 적이 없다 (방금 지정했거나 첫 갱신 전)
+            lineInfo != null && snapshot == null -> {
+                PinnedPending(lineInfo, layout, configAction)
+                if (!tiny) CornerRefresh(RefreshPolicy.isRefreshing(state.refreshingSince, System.currentTimeMillis()))
+            }
             snapshot == null && state.status == SyncStatus.ERROR ->
                 if (tiny) Message(true, "갱신 실패", "눌러서 열기") else Message(false, "불러오지 못했어요", "눌러서 앱 열기")
             snapshot == null -> {
@@ -160,11 +185,13 @@ private fun UsageWidgetContent(state: UsageState?) {
             }
             else -> {
                 val status = statusOf(snapshot, state)
+                // 지정된 회선이 있는 위젯은 첫 줄에 그 회선 이름을 보여 준다 (위젯이 둘일 때 어느 회선인지 구분된다)
+                val lineName = if (lineInfo != null) snapshot.partnerName ?: lineInfo.name else null
                 when (layout) {
                     WidgetLayout.TINY -> Tiny(snapshot, status, size)
-                    WidgetLayout.COMPACT -> Compact(snapshot, status, size)
-                    WidgetLayout.SQUARE -> Square(snapshot, status, size)
-                    WidgetLayout.WIDE -> Wide(snapshot, status, size)
+                    WidgetLayout.COMPACT -> Compact(snapshot, status, size, lineName, configAction)
+                    WidgetLayout.SQUARE -> Square(snapshot, status, size, lineName, configAction)
+                    WidgetLayout.WIDE -> Wide(snapshot, status, size, lineName, configAction)
                 }
                 // 1×1은 아래 시각 줄이 새로고침 버튼이다
                 if (!tiny) CornerRefresh(status.refreshing)
@@ -172,6 +199,78 @@ private fun UsageWidgetContent(state: UsageState?) {
         }
     }
 }
+
+/**
+ * 위젯 하나에 지정된 회선이 아직 사용량을 받기 전일 때의 화면.
+ * 그 회선의 이름과 번호를 보여 주고, 새로고침하면 받아 온다는 것을 알린다 (이름을 누르면 회선을 바꾸는 화면이 열린다).
+ */
+@Composable
+private fun PinnedPending(info: WidgetLineInfo, layout: WidgetLayout, configAction: Action?) {
+    when (layout) {
+        WidgetLayout.TINY ->
+            // 1×1은 좁아서 두 줄만 넣고, 누르면 새로고침한다 (아래 시각 줄 대신 전체가 버튼)
+            Column(
+                GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)
+                    .clickable(actionRunCallback<RefreshAction>()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(info.name, style = valueStyle(11).copy(textAlign = TextAlign.Center), maxLines = 1)
+                Text("눌러서 불러오기", style = subStyle(9).copy(textAlign = TextAlign.Center), maxLines = 1)
+            }
+        // 2×1은 높이가 낮아 이름과 한 줄 안내만 (번호까지 넣으면 잘린다)
+        WidgetLayout.COMPACT -> Column(GlanceModifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            NameLine(info.name, configAction, 11)
+            Spacer(GlanceModifier.defaultWeight())
+            Text("새로고침하면 불러와요", style = subStyle(11), maxLines = 1)
+        }
+        else -> Column(GlanceModifier.fillMaxSize().padding(CONTENT_PADDING)) {
+            NameLine(info.name, configAction, 12)
+            info.detail?.let {
+                Spacer(GlanceModifier.height(2.dp))
+                Text(it, style = subStyle(11), maxLines = 1)
+            }
+            Spacer(GlanceModifier.defaultWeight())
+            Text("새로고침하면 사용량을 불러와요", style = subStyle(12), maxLines = 2)
+            Spacer(GlanceModifier.height(2.dp))
+            Text("오른쪽 위 새로고침을 눌러 주세요", style = subStyle(10), maxLines = 1)
+        }
+    }
+}
+
+/** 위젯 왼쪽 위 회선(통신사) 이름. 누르면 그 위젯의 회선을 바꾸는 화면이 열린다 */
+@Composable
+private fun NameLine(name: String, configAction: Action?, sizeSp: Int = 11) {
+    Text(
+        name,
+        style = subStyle(sizeSp),
+        maxLines = 1,
+        modifier = if (configAction != null) GlanceModifier.clickable(configAction) else GlanceModifier,
+    )
+}
+
+/**
+ * 위젯 본문(통신사 이름·새로고침 버튼을 뺀 나머지)을 눌러 앱을 열 때, 이 위젯에 지정된 회선을 함께 넘긴다 (v1.2.2).
+ * 위젯마다 data URI가 달라야 PendingIntent가 서로 덮어쓰지 않는다.
+ */
+private fun openAppAction(context: Context, appWidgetId: Int?, entrId: String?): Action {
+    val intent = Intent(context, MainActivity::class.java).setData(WidgetOpen.uri(entrId, appWidgetId))
+    entrId?.let { intent.putExtra(WidgetOpen.EXTRA_ENTR_ID, it) }
+    return actionStartActivityIntent(intent)
+}
+
+/** 위젯이 열릴 때 그 위젯의 appWidgetId를 함께 넘겨 회선 선택 화면을 연다 */
+private fun configureAction(context: Context, appWidgetId: Int): Action =
+    actionStartActivityIntent(
+        Intent(context, WidgetConfigActivity::class.java)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            // 위젯마다 다른 PendingIntent가 되게 (같은 위젯이면 늘 같은 동작이다)
+            .setData(Uri.parse("aldotwidget://widget-configure/$appWidgetId")),
+        actionParametersOf(WIDGET_ID_KEY to appWidgetId),
+    )
+
+/** 같은 위젯의 이름 클릭이 다른 위젯 클릭과 섞이지 않게 하는 구분값 */
+private val WIDGET_ID_KEY = androidx.glance.action.ActionParameters.Key<Int>("appWidgetId")
 
 private fun statusOf(snapshot: UsageSnapshot, state: UsageState): WidgetStatus {
     val now = Instant.now()
@@ -226,7 +325,7 @@ private val TINY_STATUS_HEIGHT = 20.dp
 
 /** 2×1: 왼쪽 고리(남은 %), 오른쪽 남은 용량과 상태 */
 @Composable
-private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
+private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize, lineName: String?, configAction: Action?) {
     Row(
         modifier = GlanceModifier.fillMaxSize().padding(CONTENT_PADDING),
         verticalAlignment = Alignment.CenterVertically,
@@ -243,7 +342,8 @@ private fun Compact(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize)
         }
         Spacer(GlanceModifier.width(12.dp))
         Column {
-            Text("데이터 남음", style = subStyle(11))
+            // 회선을 지정한 위젯은 "데이터 남음" 대신 그 회선 이름을 보여 준다 (두 위젯을 구분하고, 누르면 회선을 바꾼다)
+            if (lineName != null) NameLine(lineName, configAction, 11) else Text("데이터 남음", style = subStyle(11))
             if (data == null) {
                 Text("정보 없음", style = valueStyle(20), maxLines = 1)
             } else if (data.unlimited) {
@@ -271,7 +371,13 @@ private val COMPACT_USED_HEIGHT = 96.dp
 
 /** 2×2: 데이터 크게 + 막대(쓴 양·전체량), 음성·문자(부가통화가 있으면 한 줄 더), 맨 아래 상태 */
 @Composable
-private fun Square(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
+private fun Square(
+    snapshot: UsageSnapshot,
+    status: WidgetStatus,
+    size: DpSize,
+    lineName: String?,
+    configAction: Action?,
+) {
     // Glance는 Row·Column·Box 하나에 자식을 10개까지만 그리고 나머지는 버린다.
     // 그래서 데이터 / 음성·문자 / 상태를 묶음으로 나눈다 (한 Column에 다 넣었을 때 맨 아래 상태 줄이 사라졌다).
     Column(GlanceModifier.fillMaxSize().padding(CONTENT_PADDING)) {
@@ -283,13 +389,13 @@ private fun Square(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) 
             val showName = size.height >= 200.dp && (snapshot.voiceAddon == null || size.height >= 210.dp)
             if (showName) {
                 Box(GlanceModifier.height(20.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(snapshot.partnerName ?: "알닷", style = subStyle(11), maxLines = 1)
+                    NameLine(lineName ?: snapshot.partnerName ?: "알닷", configAction)
                 }
                 Spacer(GlanceModifier.height(6.dp))
                 Text("데이터 남음", style = subStyle(11))
             } else {
                 Box(GlanceModifier.height(20.dp), contentAlignment = Alignment.CenterStart) {
-                    Text("데이터 남음", style = subStyle(11))
+                    if (lineName != null) NameLine(lineName, configAction) else Text("데이터 남음", style = subStyle(11))
                 }
             }
             if (data == null) {
@@ -329,10 +435,16 @@ private fun Square(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) 
 
 /** 2×2를 넓혔을 때: 위에 이름과 상태, 아래에 막대 세 줄 */
 @Composable
-private fun Wide(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
+private fun Wide(
+    snapshot: UsageSnapshot,
+    status: WidgetStatus,
+    size: DpSize,
+    lineName: String?,
+    configAction: Action?,
+) {
     Column(GlanceModifier.fillMaxSize().padding(CONTENT_PADDING)) {
         Row(GlanceModifier.height(20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(snapshot.partnerName ?: "알닷", style = subStyle(12), maxLines = 1)
+            NameLine(lineName ?: snapshot.partnerName ?: "알닷", configAction, 12)
             Spacer(GlanceModifier.width(8.dp))
             StatusLine(status)
         }

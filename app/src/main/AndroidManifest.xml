@@ -38,12 +38,26 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.AldotWidget"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 위젯 회선 선택 (v1.2.0). 위젯을 처음 놓을 때와, 위젯 왼쪽 위 통신사 이름을 눌렀을 때 열린다.
+             메타데이터의 android:configure가 이 화면을 가리키고, 시스템(런처)이 직접 띄우므로 exported=true -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_config_label"
+            android:theme="@style/Theme.AldotWidget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
 

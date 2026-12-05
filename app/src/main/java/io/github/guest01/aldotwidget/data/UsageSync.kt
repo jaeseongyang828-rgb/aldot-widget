@@ -10,10 +10,13 @@ import io.github.guest01.aldotwidget.widget.UsageWidget
 import io.github.guest01.aldotwidget.work.RefreshScheduler
 import io.github.guest01.aldotwidget.work.RefreshWorker
 import io.github.guest01.aldotwidget.work.SessionKeepAlive
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /**
@@ -23,6 +26,18 @@ import java.io.IOException
  */
 internal fun shouldNotifyNeedLogin(previous: SyncStatus, current: SyncStatus, fromBackground: Boolean) =
     fromBackground && current == SyncStatus.NEED_LOGIN && previous != SyncStatus.NEED_LOGIN
+
+/** 위젯을 눌러 앱을 열 때 그 위젯의 회선으로 화면을 바꾼 결과 (v1.2.2) */
+enum class WidgetLineOpen {
+    /** 받아 둔 사용량으로 바로 바꿨다 (조회하지 않았다) */
+    CACHED,
+
+    /** 받아 둔 값이 없어 그 회선의 사용량을 조회하며 바꿨다 */
+    FETCHED,
+
+    /** 회선 목록에 그 회선이 없어 바꾸지 못했다 */
+    NOT_FOUND,
+}
 
 /**
  * "조회 → 저장 → 위젯 다시 그리기"와 로그인 유지를 맡는 곳.
@@ -42,6 +57,9 @@ class UsageSync(
     // 화면과 위젯 버튼이 동시에 눌려도 조회는 한 번에 하나씩
     private val mutex = Mutex()
 
+    // 위젯에 지정된 다른 회선들을 이어서 조회하는 일 (v1.2.0)
+    private val widgetLineSync = WidgetLineSync()
+
     /** @param fromBackground 자동 갱신(주기 작업)에서 불렸는지 */
     suspend fun refresh(fromBackground: Boolean = false): SyncStatus = mutex.withLock { refreshLocked(fromBackground) }
 
@@ -52,38 +70,120 @@ class UsageSync(
      */
     suspend fun selectLine(entrId: String): SyncStatus = mutex.withLock {
         val stored = store.state.first()
-        if (stored.selectedEntrId == entrId && stored.status == SyncStatus.OK && stored.snapshot != null) {
+        val target = normalizeLineKey(entrId)
+        if (target != null && stored.selectedEntrId == target && stored.status == SyncStatus.OK && stored.snapshot != null) {
             return@withLock stored.status
         }
-        store.update { it.copy(refreshingSince = System.currentTimeMillis()) }
+        val started = System.currentTimeMillis()
+        store.update { it.copy(refreshingSince = started) }
         updateWidgets()
-        refreshLocked(fromBackground = false, requestedEntrId = entrId)
+        try {
+            refreshLocked(fromBackground = false, requestedEntrId = target)
+        } finally {
+            // 취소나 예상 못 한 예외로 빠져나가면 "갱신 중" 표시가 남아 위젯이 로딩에서 멈춘다.
+            // 다른 작업이 새로 건 표시를 지우지 않도록, 내가 건 표시일 때만 지운다
+            clearRefreshing(started)
+        }
+    }
+
+    /**
+     * 홈 화면 위젯을 눌러 앱을 열 때, 그 위젯에 지정된 회선으로 앱 화면을 바로 바꿔 연다 (v1.2.2).
+     *
+     * 그 회선의 사용량을 이미 받아 두었으면 네트워크를 기다리지 않고 그 값으로 바로 바꾼다.
+     * 받아 둔 값이 없으면 그 회선의 사용량을 바로 조회한다([selectLine]).
+     */
+    suspend fun openWidgetLine(entrId: String): WidgetLineOpen {
+        val key = normalizeLineKey(entrId) ?: return WidgetLineOpen.NOT_FOUND
+        if (applyCachedLine(key)) {
+            // 진행 중인 조회는 시작할 때의 회선으로 결과를 저장하므로, 그것이 끝난 뒤에 한 번 더 반영한다.
+            // (조회는 락을 잡고 있으므로 락을 얻은 시점에는 그 조회가 이미 끝나 있다)
+            mutex.withLock { applyCachedLine(key) }
+            updateWidgets()
+            return WidgetLineOpen.CACHED
+        }
+        // 아직 그 회선의 사용량을 받은 적이 없다: 그 회선을 바로 조회한다
+        val line = store.state.first().lines.firstOrNull { normalizeLineKey(it.entrId) == key }
+            ?: return WidgetLineOpen.NOT_FOUND
+        selectLine(line.entrId)
+        return WidgetLineOpen.FETCHED
+    }
+
+    /** 받아 둔 그 회선의 사용량으로 화면 상태를 바꾼다. 받아 둔 값이 없으면 아무것도 하지 않고 false */
+    private suspend fun applyCachedLine(key: String): Boolean {
+        if (store.state.first().showingLine(key) == null) return false
+        store.update { current -> current.showingLine(key) ?: current }
+        return true
+    }
+
+    /**
+     * 조회 한 번을 "갱신 중" 표시 정리까지 책임지고 끝낸다 (v1.2.1).
+     *
+     * 위젯 회선을 이어서 받는 동안 오류가 나거나 화면이 닫혀 취소돼도, 위젯이 계속 "갱신 중"에 머물지 않도록
+     * 어떤 경로로 끝나든 표시를 지우고 위젯을 다시 그린다.
+     */
+    private suspend fun refreshLocked(fromBackground: Boolean, requestedEntrId: String? = null): SyncStatus {
+        // 이 조회를 시작할 때의 표시 시각. 내가 건 표시일 때만 지운다 (다른 작업이 새로 건 표시를 지우지 않게)
+        val startedRefreshing = store.state.first().refreshingSince
+        try {
+            return refreshState(fromBackground, requestedEntrId)
+        } finally {
+            clearRefreshing(startedRefreshing)
+            // 회선 하나가 받아질 때마다 그리지만, 실패·취소로 끝난 경우에도 이번 상태를 반영해 둔다
+            withContext(NonCancellable) { updateWidgets() }
+        }
+    }
+
+    /** 내가 건 "갱신 중" 표시만 지운다. 취소된 코루틴에서도 반드시 실행한다 */
+    private suspend fun clearRefreshing(started: Long?) {
+        withContext(NonCancellable) {
+            runCatching {
+                store.update { state -> if (state.refreshingSince == started) state.copy(refreshingSince = null) else state }
+            }.onFailure { Log.w(TAG, "clearing refreshing flag failed", it) }
+        }
     }
 
     /** @param requestedEntrId 회선을 바꾸려고 고른 entrId. 있으면 저장된 선택 대신 이것을 조회하고, 성공해야 저장한다 */
-    private suspend fun refreshLocked(fromBackground: Boolean, requestedEntrId: String? = null): SyncStatus {
+    private suspend fun refreshState(fromBackground: Boolean, requestedEntrId: String? = null): SyncStatus {
         if (settings.demoMode()) return demoRefresh()
         val stored = store.state.first()
         val previous = stored.status
         val status = try {
             extendSessionIfDue()
             val fetch = repository.fetchUsage(requestedEntrId ?: stored.selectedEntrId)
-            store.update {
-                it.copy(
+            store.update { state ->
+                // 회선 목록에서 사라졌고 위젯에도 지정되지 않은 회선의 예전 사용량은 지운다
+                // (개인정보인 번호·요금제가 끝없이 쌓이지 않게)
+                val keep = fetch.lines.mapNotNull { normalizeLineKey(it.entrId) }.toSet() +
+                    state.widgetLines.values.mapNotNull(::normalizeLineKey)
+                state.copy(
                     snapshot = fetch.snapshot,
                     // 회선 목록과 지금 보고 있는 회선도 함께 저장한다 (다음 조회와 화면의 회선 선택에 쓴다)
                     lines = fetch.lines,
                     selectedEntrId = fetch.entrId,
+                    lineSnapshots = state.lineSnapshots.filterKeys { normalizeLineKey(it) in keep },
                     status = SyncStatus.OK,
                     errorMessage = null,
                     refreshingSince = null,
                 )
+            }
+            // v1.2.0: 홈 화면의 위젯마다 지정한 다른 회선들도 이어서 받아 회선별로 남긴다.
+            // snapshot과 selectedEntrId는 방금 저장한, 사용자가 앱에서 고른 회선 값 그대로 둔다.
+            // 위젯 회선 조회가 실패해도 앱 선택 회선은 이미 성공했으므로 조회 결과를 오류로 바꾸지 않는다
+            try {
+                syncWidgetLines(fetch.entrId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "widget lines sync failed", e)
             }
             SyncStatus.OK
         } catch (e: AldotException.NeedLogin) {
             // 토큰 만료: 마지막 값은 남겨 두고 상태만 바꾼다
             store.update { it.copy(status = SyncStatus.NEED_LOGIN, errorMessage = null, refreshingSince = null) }
             SyncStatus.NEED_LOGIN
+        } catch (e: CancellationException) {
+            // 화면이 사라지는 등 진짜 취소는 오류로 바꾸지 않고 그대로 알린다
+            throw e
         } catch (e: IOException) {
             Log.w(TAG, "refresh failed", e)
             store.update {
@@ -94,7 +194,7 @@ class UsageSync(
         Log.i(TAG, "refresh: $status (background=$fromBackground, previous=$previous)")
         refreshLog.append("${if (fromBackground) "background" else "foreground"} $status")
 
-        updateWidgets()
+        // 위젯 다시 그리기는 refreshLocked의 finally가 모든 경로에서 한다 (v1.2.1)
         when (status) {
             SyncStatus.OK -> {
                 notifier.cancelNeedLogin()
@@ -106,6 +206,34 @@ class UsageSync(
             else -> Unit
         }
         return status
+    }
+
+    /**
+     * 위젯에 지정된 다른 회선들의 사용량을 이어서 받아 lineSnapshots에 남긴다 (v1.2.0).
+     * 회선을 하나도 지정하지 않았으면 아무것도 하지 않는다 (대부분의 사용자는 여기서 끝난다).
+     *
+     * 회선 하나가 받아질 때마다 위젯을 다시 그려 그 위젯이 바로 새 수치로 바뀐다.
+     *
+     * @param mainEntrId 방금 받은 앱 선택 회선. 이 회선은 이미 받았으므로 다시 묻지 않는다
+     */
+    private suspend fun syncWidgetLines(mainEntrId: String?) {
+        val state = store.state.first()
+        if (state.widgetLines.isEmpty()) return
+        val pending = pendingEntrIds(state, mainEntrId ?: state.snapshotEntrId())
+        if (pending.isEmpty()) return
+        val refreshed = widgetLineSync.sync(
+            state = state,
+            mainEntrId = mainEntrId,
+            fetch = { line -> repository.fetchUsageForLine(line) },
+            onSnapshot = { entrId, snapshot ->
+                // 회선 하나가 성공할 때마다 바로 저장한다: 뒤 회선에서 실패해도 이미 받은 값은 남는다
+                store.update { it.copy(lineSnapshots = it.lineSnapshots + (entrId to snapshot)) }
+                // 그 위젯이 바로 새 수치로 바뀌게 한다 (다 받을 때까지 기다리지 않는다)
+                updateWidgets()
+            },
+        )
+        Log.i(TAG, "widget lines: $refreshed of ${pending.size} refreshed")
+        if (refreshed > 0) refreshLog.append("widget lines +$refreshed")
     }
 
     /**
@@ -215,11 +343,29 @@ class UsageSync(
         scheduler.cancel()
     }
 
-    /** 샘플 데이터 모드의 새로고침: 서버에 묻지 않고 잠깐 기다린 뒤 가짜 데이터의 시각만 새로 바꾼다. */
+    /**
+     * 샘플 데이터 모드의 새로고침: 서버에 묻지 않고 잠깐 기다린 뒤 가짜 데이터의 시각만 새로 바꾼다.
+     * 위젯에 지정된 회선들에도 샘플 사용량을 채워, 시험용 모드에서도 위젯마다 다른 회선이 보이게 한다.
+     */
     private suspend fun demoRefresh(): SyncStatus {
         delay(DEMO_REFRESH_MILLIS)
-        store.update {
-            it.copy(snapshot = sampleSnapshot(), status = SyncStatus.OK, errorMessage = null, refreshingSince = null)
+        store.update { state ->
+            val sample = sampleSnapshot()
+            val extra = pendingEntrIds(state, state.selectedEntrId).associateWith { entrId ->
+                val line = state.lines.firstOrNull { normalizeLineKey(it.entrId) == entrId }
+                sample.copy(
+                    phoneMasked = line?.phoneMasked ?: sample.phoneMasked,
+                    partnerName = line?.carrierName ?: sample.partnerName,
+                    planName = line?.planName ?: sample.planName,
+                )
+            }
+            state.copy(
+                snapshot = sample,
+                lineSnapshots = state.lineSnapshots + extra,
+                status = SyncStatus.OK,
+                errorMessage = null,
+                refreshingSince = null,
+            )
         }
         refreshLog.append("demo OK")
         updateWidgets()

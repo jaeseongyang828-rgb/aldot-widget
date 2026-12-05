@@ -1,6 +1,7 @@
 package io.github.guest01.aldotwidget.ui
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -20,6 +21,7 @@ import io.github.guest01.aldotwidget.data.UsageSnapshot
 import io.github.guest01.aldotwidget.data.UsageState
 import io.github.guest01.aldotwidget.data.UsageStore
 import io.github.guest01.aldotwidget.data.UsageSync
+import io.github.guest01.aldotwidget.data.WidgetLineOpen
 import io.github.guest01.aldotwidget.update.UpdateManager
 import io.github.guest01.aldotwidget.work.RefreshScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -93,6 +95,8 @@ class MainViewModel(
     private val scheduler: RefreshScheduler,
     /** 업데이트 확인·설치. 앱 전체에서 하나라서 화면이 다시 만들어져도 받는 중인 상태가 이어진다 */
     val updates: UpdateManager,
+    /** 위젯을 눌러 앱을 열었을 때 그 위젯의 회선. 첫 조회 전에 바꿔 둔다 (v1.2.2) */
+    private val openEntrId: String? = null,
 ) : ViewModel() {
 
     private val refreshing = MutableStateFlow(false)
@@ -127,8 +131,14 @@ class MainViewModel(
 
     init {
         // 로그인한 적이 없으면 조회하지 않는다. 실패할 때까지 기다리느라 첫 화면이 몇 초씩 늦게 뜬다.
+        // 위젯을 눌러 열었으면 첫 조회 전에 그 위젯의 회선으로 바꿔 둔다 (v1.2.2):
+        // 그래야 조회가 그 회선으로 가서, 화면이 다른 회선으로 잠깐 바뀌었다가 돌아오지 않는다
         viewModelScope.launch {
-            if (store.state.first().status != SyncStatus.NEVER) refresh()
+            val opened = openEntrId?.let { sync.openWidgetLine(it) }
+            // 위젯 회선을 조회하며 바꿨으면 이미 새 값이 있다. 받아 둔 값으로 바로 바꿨거나
+            // 바꾼 회선이 없으면, 로그인한 적이 있을 때 화면 값을 새로 받아 온다
+            // (조회는 지금 고른 회선으로 가므로 위젯을 눌러 연 회선이 그대로 보인다)
+            if (opened != WidgetLineOpen.FETCHED && store.state.first().status != SyncStatus.NEVER) refresh()
         }
         // 앱을 열 때도 하루가 지났으면 새 버전을 확인한다
         updates.checkIfDueInBackground()
@@ -157,6 +167,14 @@ class MainViewModel(
         viewModelScope.launch { sync.selectLine(entrId) }
     }
 
+    /**
+     * 이미 떠 있는 앱을 위젯으로 다시 열었을 때(다른 위젯을 누른 경우), 그 위젯의 회선으로 바꾼다 (v1.2.2).
+     * 받아 둔 사용량이 있으면 네트워크를 기다리지 않고 바로 바뀐다.
+     */
+    fun openWidgetLine(entrId: String) {
+        viewModelScope.launch { sync.openWidgetLine(entrId) }
+    }
+
     /** 로그인 화면이 "로그인이 끝났는지" 물어볼 때 쓴다. */
     suspend fun isLoggedIn(): Boolean = repository.isLoggedIn()
 
@@ -170,8 +188,11 @@ class MainViewModel(
     }
 
     companion object {
-        /** ViewModel은 직접 생성하지 않고 이 팩토리를 통해 만든다 (수동 DI). */
-        val Factory = viewModelFactory {
+        /**
+         * ViewModel은 직접 생성하지 않고 이 팩토리를 통해 만든다 (수동 DI).
+         * @param openEntrId 위젯을 눌러 앱을 열었으면 그 위젯의 회선. 첫 조회가 그 회선으로 가게 한다
+         */
+        fun factory(openEntrId: String?): ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val container = (this[APPLICATION_KEY] as AldotApp).container
                 MainViewModel(
@@ -182,6 +203,7 @@ class MainViewModel(
                     settingsStore = container.settingsStore,
                     scheduler = container.refreshScheduler,
                     updates = container.updates,
+                    openEntrId = openEntrId,
                 )
             }
         }

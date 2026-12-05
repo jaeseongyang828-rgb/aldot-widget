@@ -36,6 +36,17 @@ data class UsageState(
     val lines: List<UsageLine> = emptyList(),
     /** 사용자가 고른 회선의 entrId. 없거나 목록에서 사라졌으면 첫 번째 회선을 본다 */
     val selectedEntrId: String? = null,
+    /**
+     * 회선별로 마지막에 받은 사용량 (v1.2.0). 키는 그 회선의 entrId다.
+     * 홈 화면의 위젯마다 다른 회선을 지정해 동시에 보여 주려면, 앱에서 고른 회선(snapshot) 말고도
+     * 다른 회선들의 사용량을 따로 들고 있어야 한다 (WidgetLines.kt)
+     */
+    val lineSnapshots: Map<String, UsageSnapshot> = emptyMap(),
+    /**
+     * 위젯(appWidgetId)마다 지정한 회선의 entrId (v1.2.0).
+     * 값이 없으면 그 위젯은 앱에서 고른 회선(snapshot)을 따르고, 있으면 lineSnapshots에서 그 회선 값을 그린다
+     */
+    val widgetLines: Map<Int, String> = emptyMap(),
 ) {
     /** 지금 사용량을 보여 주는 회선 (고른 회선이 없으면 첫 번째) */
     val activeLine: UsageLine? get() = pickLine(lines, selectedEntrId)

@@ -9,6 +9,10 @@
     - updatePeriodMillis="0": 시스템 주기 갱신은 쓰지 않는다 (앱이 저장할 때 갱신, 주기 작업은 WorkManager).
     - 위젯 목록 미리보기: Android 15+는 앱이 실제 화면으로 만든 미리보기(WidgetPreviews.kt)를 쓰고,
       그 아래 버전은 previewImage 그림을 쓴다. 그림은 15+ 미리보기를 가짜 데이터로 띄워 캡처한 것이다.
+    - android:configure (v1.2.0): 위젯을 처음 놓을 때 이 화면(WidgetConfigActivity)에서 그 위젯에 보여 줄
+      회선을 고른다. 결과가 RESULT_OK일 때만 위젯이 홈 화면에 남는다.
+    - android:widgetFeatures="reconfigurable" (v1.2.0, Android 12+): 위젯을 지우지 않고 다시 설정할 수 있다.
+      앱은 위젯 왼쪽 위 통신사 이름을 누를 때도 같은 화면을 연다 (그 아래 버전에서는 이 속성을 무시한다).
 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_compact_description"
@@ -22,4 +26,6 @@
     android:minResizeHeight="40dp"
     android:resizeMode="horizontal|vertical"
     android:updatePeriodMillis="0"
-    android:widgetCategory="home_screen" />
+    android:widgetCategory="home_screen"
+    android:configure="io.github.guest01.aldotwidget.widget.WidgetConfigActivity"
+    android:widgetFeatures="reconfigurable" />

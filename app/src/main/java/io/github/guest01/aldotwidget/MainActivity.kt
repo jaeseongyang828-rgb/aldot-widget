@@ -50,19 +50,41 @@ class MainActivity : ComponentActivity() {
     /** 새 버전 알림을 눌러 열렸는지. 홈 → 설정으로 가서 업데이트 창을 띄운다 */
     private val openUpdate = mutableStateOf(false)
 
+    /**
+     * 위젯을 눌러 앱을 새로 열었을 때 그 위젯의 회선 (v1.2.2).
+     * 화면을 만들기 전에 정해져 있어야 ViewModel의 첫 조회가 그 회선으로 간다
+     */
+    private var openEntrId: String? = null
+
+    /** 이미 떠 있는 앱을 다른 위젯으로 다시 연 경우의 회선. 한 번 처리하고 비운다 */
+    private val widgetTapEntrId = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) readOpenUpdate(intent)
+        if (savedInstanceState == null) {
+            readOpenUpdate(intent)
+            openEntrId = WidgetOpen.entrIdFrom(intent)
+        }
         setContent {
-            AldotRoot(openUpdate = openUpdate.value, onOpenUpdateHandled = { openUpdate.value = false })
+            val viewModel: MainViewModel = viewModel(factory = remember { MainViewModel.factory(openEntrId) })
+            AldotRoot(
+                openUpdate = openUpdate.value,
+                onOpenUpdateHandled = { openUpdate.value = false },
+                widgetTapEntrId = widgetTapEntrId.value,
+                onWidgetTapHandled = { widgetTapEntrId.value = null },
+                viewModel = viewModel,
+            )
         }
     }
 
-    // 앱이 이미 떠 있을 때 알림을 누르면 새 화면을 만들지 않고 여기로 온다 (SINGLE_TOP)
+    // 앱이 이미 떠 있을 때 알림·위젯을 누르면 새 화면을 만들지 않고 여기로 온다 (SINGLE_TOP)
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         readOpenUpdate(intent)
+        // 다른 위젯을 눌러 들어왔으면 그 위젯의 회선으로 화면을 바꾼다
+        WidgetOpen.entrIdFrom(intent)?.let { widgetTapEntrId.value = it }
     }
 
     private fun readOpenUpdate(intent: Intent?) {
@@ -79,7 +101,9 @@ class MainActivity : ComponentActivity() {
 private fun AldotRoot(
     openUpdate: Boolean,
     onOpenUpdateHandled: () -> Unit,
-    viewModel: MainViewModel = viewModel(factory = MainViewModel.Factory),
+    widgetTapEntrId: String?,
+    onWidgetTapHandled: () -> Unit,
+    viewModel: MainViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -113,6 +137,14 @@ private fun AldotRoot(
             openSheetOnStart = true
             onOpenUpdateHandled()
         }
+    }
+    // 위젯을 눌러 들어왔으면 그 위젯의 회선으로 바로 바꾸고 사용량 화면을 보여 준다 (v1.2.2)
+    LaunchedEffect(widgetTapEntrId) {
+        val entrId = widgetTapEntrId ?: return@LaunchedEffect
+        showSettings = false
+        openSheetOnStart = false
+        viewModel.openWidgetLine(entrId)
+        onWidgetTapHandled()
     }
 
     val addWidget: () -> Unit = {
