@@ -58,6 +58,7 @@ import io.github.guest01.aldotwidget.R
 import io.github.guest01.aldotwidget.data.ThemeColor
 import io.github.guest01.aldotwidget.data.UsageLine
 import io.github.guest01.aldotwidget.data.UsageState
+import io.github.guest01.aldotwidget.data.defaultEntrIdForNewWidget
 import io.github.guest01.aldotwidget.data.lineSnapshot
 import io.github.guest01.aldotwidget.data.normalizeLineKey
 import io.github.guest01.aldotwidget.data.pinnableLines
@@ -104,6 +105,9 @@ class WidgetConfigActivity : ComponentActivity() {
         setResult(RESULT_CANCELED, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
         enableEdgeToEdge()
 
+        // 홈 화면에 아직 놓이지 않은 위젯인지 (놓는 중에는 위젯 정보가 아직 없다). 새 위젯에만 기본 회선을 미리 골라 준다
+        val isNewWidget = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId) == null
+
         val container = (applicationContext as AldotApp).container
         setContent {
             val settings by container.settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
@@ -129,6 +133,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 WidgetConfigScreen(
                     state = state,
                     appWidgetId = appWidgetId,
+                    isNewWidget = isNewWidget,
                     onSave = save,
                     onOpenApp = openApp,
                 )
@@ -153,6 +158,8 @@ class WidgetConfigActivity : ComponentActivity() {
                 state.lineSnapshot(normalized) == null
             state.copy(widgetLines = widgetLines)
         }
+        // 이 회선의 사용량을 바로 받아 오게 한다. 걸어 둔 작업은 끝날 때 "갱신 중" 표시를 스스로 지우므로
+        // (UsageSync.workerRefresh), 여기서 따로 상태를 건드리지 않아도 된다
         if (needsRefresh) RefreshWorker.enqueueNow(this)
         // 이 위젯만 다시 그린다 (다른 위젯은 자기 회선을 그대로 보여 주고 있다)
         runCatching {
@@ -168,11 +175,15 @@ class WidgetConfigActivity : ComponentActivity() {
 /**
  * 회선 선택 화면. [state]가 아직 없으면(저장소를 읽는 중) 고리만 보여 준다.
  * 지금 지정된 회선은 처음 읽은 상태에서 한 번만 기억한다 (새로고침으로 상태가 바뀌어도 사용자가 누른 선택을 지우지 않는다).
+ *
+ * [isNewWidget]이면 아직 어느 위젯에도 지정하지 않은 회선을 미리 골라 둔다 (v1.2.1): 위젯을 이어서 놓을 때
+ * 고르지 않고 저장해도 회선이 겹치지 않는다. 이미 놓인 위젯을 고쳐 열었을 때는 지정한 그대로(지정이 없으면 따라가기)로 둔다.
  */
 @Composable
 private fun WidgetConfigScreen(
     state: UsageState?,
     appWidgetId: Int,
+    isNewWidget: Boolean,
     onSave: (String?) -> Unit,
     onOpenApp: () -> Unit,
 ) {
@@ -183,6 +194,7 @@ private fun WidgetConfigScreen(
     LaunchedEffect(state) {
         if (!initialized && state != null) {
             chosen = state.pinnedEntrId(appWidgetId)
+                ?: if (isNewWidget) defaultEntrIdForNewWidget(state, appWidgetId) else null
             initialized = true
         }
     }
@@ -255,15 +267,8 @@ private fun Options(
 ) {
     val colors = AldotTheme.colors
     Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        SectionLabel("회선")
-        FollowAppOption(selected = chosen == null, onClick = { onSelect(null) })
-        if (allLineCount > lines.size) {
-            Text(
-                "번호를 읽지 못한 회선은 여기서 고를 수 없어요",
-                fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
-                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
-            )
-        }
+        // 회선 목록을 먼저 두고, "앱에서 고른 회선 따라가기"는 목록 아래 선택지로 둔다 (v1.2.1)
+        // (새 위젯은 목록의 한 회선이 미리 골라져 있어서 첫 줄이 실제 선택처럼 보이는 편이 낫다)
         SectionLabel("이 계정의 회선")
         lines.forEach { line ->
             LineOption(
@@ -272,6 +277,15 @@ private fun Options(
                 onClick = { onSelect(line.entrId) },
             )
         }
+        if (allLineCount > lines.size) {
+            Text(
+                "번호를 읽지 못한 회선은 여기서 고를 수 없어요",
+                fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+            )
+        }
+        SectionLabel("또는")
+        FollowAppOption(selected = chosen == null, onClick = { onSelect(null) })
     }
 }
 

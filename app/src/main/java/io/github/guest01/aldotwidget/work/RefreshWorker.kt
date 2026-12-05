@@ -21,7 +21,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val container = (applicationContext as AldotApp).container
         val sync = container.usageSync
         val fromBackground = inputData.getBoolean(KEY_FROM_BACKGROUND, false)
-        val status = sync.refresh(fromBackground = fromBackground)
+        // 한 번짜리 작업은 끝날 때 "갱신 중" 표시를 확실히 지운다 (workerRefresh, v1.2.1)
+        val status = sync.workerRefresh(fromBackground = fromBackground)
         // 자동 갱신에 얹어 하루 한 번 새 버전을 확인한다 (실패해도 갱신 결과와 상관없다)
         if (fromBackground) container.updates.checkIfDue()
         return when (status) {

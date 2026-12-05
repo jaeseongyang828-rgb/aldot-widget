@@ -7,7 +7,7 @@ import android.util.Log
 import androidx.glance.appwidget.updateAll
 import io.github.guest01.aldotwidget.data.api.AldotException
 import io.github.guest01.aldotwidget.widget.UsageWidget
-import io.github.guest01.aldotwidget.work.RefreshScheduler
+import io.github.guest01.aldotwidget.work.RefreshScheduling
 import io.github.guest01.aldotwidget.work.RefreshWorker
 import io.github.guest01.aldotwidget.work.SessionKeepAlive
 import kotlinx.coroutines.CancellationException
@@ -46,13 +46,15 @@ enum class WidgetLineOpen {
  */
 class UsageSync(
     private val context: Context,
-    private val repository: UsageRepository,
-    private val store: UsageStore,
-    private val settings: SettingsStore,
-    private val scheduler: RefreshScheduler,
+    private val repository: UsageGateway,
+    private val store: UsageStateStore,
+    private val settings: SyncSettings,
+    private val scheduler: RefreshScheduling,
     private val keepAlive: SessionKeepAlive,
     private val notifier: Notifier,
     private val refreshLog: RefreshLog,
+    /** 홈 화면 위젯 다시 그리기. 단위 시험에서 부른 횟수를 세려고 바꿔 끼울 수 있게 열어 둔다 (v1.2.1) */
+    private val widgetUpdater: suspend () -> Unit = { UsageWidget().updateAll(context) },
 ) {
     // 화면과 위젯 버튼이 동시에 눌려도 조회는 한 번에 하나씩
     private val mutex = Mutex()
@@ -62,6 +64,24 @@ class UsageSync(
 
     /** @param fromBackground 자동 갱신(주기 작업)에서 불렸는지 */
     suspend fun refresh(fromBackground: Boolean = false): SyncStatus = mutex.withLock { refreshLocked(fromBackground) }
+
+    /**
+     * 백그라운드 작업([RefreshWorker])이 한 번 도는 동안 "갱신 중" 표시를 맡는다 (v1.2.1).
+     *
+     * 위젯 버튼으로 건 갱신은 작업에 맡기는데, 그 작업이 이미 돌고 있으면 [RefreshWorker.enqueueNow]의
+     * KEEP이 새 작업을 만들지 않고 기존 작업에 합친다. 기존 작업은 자기가 시작할 때의 표시 시각만 지우므로,
+     * 합쳐진 요청이 새로 건 표시가 저장소에 그대로 남아 위젯이 "갱신 중"에서 멈춘다.
+     * 그래서 한 번짜리 작업은 끝나는 시점에 남아 있는 표시를 한 번 더 지우고 위젯을 다시 그린다.
+     */
+    suspend fun workerRefresh(fromBackground: Boolean): SyncStatus = try {
+        refresh(fromBackground = fromBackground)
+    } finally {
+        // 주기 작업(자동 갱신)은 사용자가 건 표시의 주인이 아니므로 건드리지 않는다
+        if (!fromBackground) withContext(NonCancellable) {
+            clearAnyRefreshing()
+            updateWidgets()
+        }
+    }
 
     /**
      * 화면에서 다른 회선을 골랐을 때. 고른 회선의 사용량을 바로 가져와서 저장하고 위젯도 다시 그린다.
@@ -131,6 +151,13 @@ class UsageSync(
             // 회선 하나가 받아질 때마다 그리지만, 실패·취소로 끝난 경우에도 이번 상태를 반영해 둔다
             withContext(NonCancellable) { updateWidgets() }
         }
+    }
+
+    /** 지금 걸려 있는 "갱신 중" 표시를 지운다. 취소된 코루틴에서도 반드시 실행한다 */
+    private suspend fun clearAnyRefreshing() = withContext(NonCancellable) {
+        runCatching {
+            store.update { state -> if (state.refreshingSince == null) state else state.copy(refreshingSince = null) }
+        }.onFailure { Log.w(TAG, "clearing refreshing flag failed", it) }
     }
 
     /** 내가 건 "갱신 중" 표시만 지운다. 취소된 코루틴에서도 반드시 실행한다 */
@@ -255,6 +282,8 @@ class UsageSync(
         }
         store.update { it.copy(refreshingSince = now, lastRequestedAt = now) }
         updateWidgets()
+        // 이미 도는 작업이 있으면 KEEP이 새 작업을 만들지 않고 그 작업에 합쳐진다.
+        // 합쳐진 경우에도 그 작업이 끝날 때 표시를 지운다 (workerRefresh, v1.2.1)
         if (viaWorker) RefreshWorker.enqueueNow(context) else refresh()
         return true
     }
@@ -376,7 +405,7 @@ class UsageSync(
     suspend fun redrawWidgets() = updateWidgets()
 
     private suspend fun updateWidgets() {
-        runCatching { UsageWidget().updateAll(context) }
+        runCatching { widgetUpdater() }
             .onFailure { Log.w(TAG, "widget update failed", it) }
     }
 

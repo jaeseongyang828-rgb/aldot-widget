@@ -98,3 +98,22 @@ fun UsageState.widgetLineInfo(appWidgetId: Int?): WidgetLineInfo? {
 /** 위젯 회선 선택에서 고를 수 있는 회선: entrId를 알아야 그 회선으로 조회할 수 있다 */
 fun pinnableLines(state: UsageState): List<UsageLine> =
     state.lines.filter { normalizeLineKey(it.entrId) != null }
+
+/**
+ * 위젯을 처음 홈 화면에 놓을 때 미리 골라 둘 회선 (v1.2.1).
+ *
+ * 아직 어느 위젯에도 지정하지 않은 회선 중 첫 번째를 고른다. 위젯을 여러 개 이어서 놓을 때
+ * 회선이 겹치지 않고 하나씩 채워져, 고르지 않고 저장해도 위젯마다 다른 회선이 보인다.
+ * 고를 회선이 남아 있지 않으면(모든 회선을 다른 위젯이 이미 쓴 경우) null: "앱에서 고른 회선 따라가기".
+ */
+fun defaultEntrIdForNewWidget(state: UsageState, appWidgetId: Int?): String? {
+    // 이 위젯에 이미 지정한 회선은 빼고 본다 (지정돼 있으면 그 값을 쓰는 쪽에서 먼저 처리한다)
+    val assigned = state.widgetLines
+        .filterKeys { it != appWidgetId }
+        .values
+        .mapNotNull(::normalizeLineKey)
+        .toSet()
+    return pinnableLines(state)
+        .mapNotNull { normalizeLineKey(it.entrId) }
+        .firstOrNull { it !in assigned }
+}

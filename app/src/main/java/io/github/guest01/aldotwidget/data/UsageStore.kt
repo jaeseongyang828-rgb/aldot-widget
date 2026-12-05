@@ -55,17 +55,25 @@ data class UsageState(
 // 파일 하나당 DataStore 인스턴스는 프로세스에 하나만 있어야 한다. 최상위 위임 프로퍼티로 만드는 게 표준 방식이다.
 private val Context.usageDataStore: DataStore<Preferences> by preferencesDataStore(name = "usage")
 
+/**
+ * [UsageSync]가 쓰는 상태 저장소. 단위 시험에서 메모리 저장소로 바꿔 끼울 수 있게 인터페이스로 둔다 (v1.2.1).
+ */
+interface UsageStateStore {
+    val state: Flow<UsageState>
+    suspend fun update(transform: (UsageState) -> UsageState)
+}
+
 /** 사용량 상태를 DataStore에 JSON 한 덩어리로 저장한다. */
-class UsageStore(context: Context) {
+class UsageStore(context: Context) : UsageStateStore {
 
     private val dataStore = context.applicationContext.usageDataStore
 
     /** 값이 바뀔 때마다 새 상태를 내보내는 스트림. 구독하는 화면·위젯이 자동으로 다시 그려진다. */
-    val state: Flow<UsageState> = dataStore.data
+    override val state: Flow<UsageState> = dataStore.data
         .catch { e -> if (e is IOException) emit(emptyPreferences()) else throw e }
         .map { prefs -> decode(prefs[KEY]) }
 
-    suspend fun update(transform: (UsageState) -> UsageState) {
+    override suspend fun update(transform: (UsageState) -> UsageState) {
         dataStore.edit { prefs ->
             prefs[KEY] = UsageStateJson.encode(transform(decode(prefs[KEY])))
         }

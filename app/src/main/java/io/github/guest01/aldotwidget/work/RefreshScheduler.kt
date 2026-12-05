@@ -12,6 +12,14 @@ import io.github.guest01.aldotwidget.data.SettingsStore
 import java.util.concurrent.TimeUnit
 
 /**
+ * [UsageSync]가 쓰는 자동 갱신 등록 동작. 단위 시험에서 가짜로 바꿔 끼울 수 있게 나눠 둔다 (v1.2.1).
+ */
+interface RefreshScheduling {
+    suspend fun ensureScheduled()
+    fun cancel()
+}
+
+/**
  * 자동 갱신(주기 작업) 등록·취소.
  *
  * WorkManager는 등록된 작업을 자체 DB에 저장해서 재부팅·앱 업데이트 뒤에도 다시 예약한다.
@@ -20,9 +28,9 @@ import java.util.concurrent.TimeUnit
 class RefreshScheduler(
     private val context: Context,
     private val settings: SettingsStore,
-) {
+) : RefreshScheduling {
     /** 설정된 주기로 등록한다. 이미 있으면 주기·조건만 갱신하고 예약 시점은 유지한다 (UPDATE). */
-    suspend fun ensureScheduled() {
+    override suspend fun ensureScheduled() {
         val interval = settings.current().refreshInterval
         // flex: 주기의 마지막 1/4 안에서 시스템이 편한 때 실행한다. 다른 앱 작업과 묶여 배터리에 유리하고,
         // 사용자들의 요청이 같은 간격으로 몰리지 않는다.
@@ -48,7 +56,7 @@ class RefreshScheduler(
     }
 
     /** 로그인이 만료됐거나 로그아웃했을 때. 실패할 요청을 계속 보내지 않게 멈춘다. */
-    fun cancel() {
+    override fun cancel() {
         WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_PERIODIC)
         Log.i(TAG, "periodic refresh cancelled")
     }

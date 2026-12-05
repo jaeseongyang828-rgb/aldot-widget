@@ -81,7 +81,16 @@ internal object SettingsKeys {
 // 사용량(usage)과 다른 파일에 저장한다. 로그아웃할 때 사용량은 지우지만 설정은 남긴다.
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-class SettingsStore(context: Context) {
+/**
+ * [UsageSync]가 쓰는 설정. 단위 시험에서 가짜 설정으로 바꿔 끼울 수 있게 인터페이스로 둔다 (v1.2.1).
+ */
+interface SyncSettings {
+    suspend fun demoMode(): Boolean
+    suspend fun sessionExtendedAt(): Long
+    suspend fun setSessionExtendedAt(epochMillis: Long)
+}
+
+class SettingsStore(context: Context) : SyncSettings {
 
     private val dataStore = context.applicationContext.settingsDataStore
 
@@ -107,16 +116,16 @@ class SettingsStore(context: Context) {
      * 샘플 데이터 모드: 알닷 서버 대신 가짜 데이터로 앱과 위젯을 그린다 (화면 확인용).
      * 개발용 앱에만 있는 DemoReceiver(src/debug)로만 켤 수 있다. 배포용 앱에서는 항상 false.
      */
-    suspend fun demoMode(): Boolean = dataStore.data.first()[SettingsKeys.DEMO_MODE] ?: false
+    override suspend fun demoMode(): Boolean = dataStore.data.first()[SettingsKeys.DEMO_MODE] ?: false
 
     suspend fun setDemoMode(on: Boolean) {
         dataStore.edit { it[SettingsKeys.DEMO_MODE] = on }
     }
 
     /** 로그인을 마지막으로 연장한 시각 (epoch 밀리초). 로그인 전이거나 만료됐으면 0 */
-    suspend fun sessionExtendedAt(): Long = dataStore.data.first()[SettingsKeys.SESSION_EXTENDED_AT] ?: 0L
+    override suspend fun sessionExtendedAt(): Long = dataStore.data.first()[SettingsKeys.SESSION_EXTENDED_AT] ?: 0L
 
-    suspend fun setSessionExtendedAt(epochMillis: Long) {
+    override suspend fun setSessionExtendedAt(epochMillis: Long) {
         dataStore.edit { it[SettingsKeys.SESSION_EXTENDED_AT] = epochMillis }
     }
 }

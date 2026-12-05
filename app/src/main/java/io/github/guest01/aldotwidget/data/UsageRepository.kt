@@ -21,13 +21,23 @@ fun pickLine(lines: List<UsageLine>, selectedEntrId: String?): UsageLine? =
     lines.firstOrNull { it.entrId == selectedEntrId } ?: lines.firstOrNull()
 
 /**
+ * 사용량을 가져오는 곳. [UsageSync]는 이 인터페이스로만 조회해서, 안드로이드 없이 가짜 조회로도
+ * "갱신 중 표시 정리" 같은 흐름을 단위 시험할 수 있다 (v1.2.1).
+ */
+interface UsageGateway {
+    suspend fun fetchUsage(selectedEntrId: String? = null): UsageFetch
+    suspend fun fetchUsageForLine(line: UsageLine): UsageSnapshot
+    suspend fun extendSession()
+}
+
+/**
  * 화면(ViewModel)과 위젯·백그라운드 작업이 공통으로 쓰는 데이터 진입점.
  * 지금은 API만 감싸지만, 2단계에서 마지막 스냅샷 저장이 여기에 추가된다.
  */
-class UsageRepository(private val api: AldotApi) {
+class UsageRepository(private val api: AldotApi) : UsageGateway {
 
     /** 회선 정보 → 실시간 사용량 순서로 조회한다. 고른 회선이 없으면 첫 번째 회선을 본다. */
-    suspend fun fetchUsage(selectedEntrId: String? = null): UsageFetch {
+    override suspend fun fetchUsage(selectedEntrId: String?): UsageFetch {
         val lines = api.lineInfo().entrSvcList.toUsageLines()
         val line = pickLine(lines, selectedEntrId) ?: throw AldotException.NoLine()
         return UsageFetch(fetchUsageForLine(line), lines, line.entrId)
@@ -37,11 +47,11 @@ class UsageRepository(private val api: AldotApi) {
      * 이미 받아 둔 회선 목록의 한 줄로 그 회선의 사용량만 조회한다 (v1.2.0).
      * 회선 목록 API를 다시 부르지 않아 위젯 회선 여러 개를 이어서 받을 때 빠르다 (WidgetLineSync).
      */
-    suspend fun fetchUsageForLine(line: UsageLine): UsageSnapshot =
+    override suspend fun fetchUsageForLine(line: UsageLine): UsageSnapshot =
         api.realTime(line.entrId, line.xuserId).toSnapshot(line, Instant.now())
 
     /** 로그인을 2시간 연장한다. */
-    suspend fun extendSession() = api.refreshSession()
+    override suspend fun extendSession() = api.refreshSession()
 
     /** 로그인된 상태인지 가볍게 확인한다 (회선 정보 API가 성공하는지). */
     suspend fun isLoggedIn(): Boolean = try {

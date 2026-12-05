@@ -149,6 +149,41 @@ class WidgetLinesTest {
     }
 
     @Test
+    fun `새 위젯은 아직 지정하지 않은 첫 회선을 기본으로 고른다`() {
+        // 첫 위젯: 아직 아무 회선도 지정하지 않았으니 첫 회선
+        assertEquals("E1", defaultEntrIdForNewWidget(UsageState(lines = lines), 7))
+        // 두 번째 위젯: 첫 회선은 이미 7번 위젯이 쓰고 있으니 다음 회선
+        val state = UsageState(lines = lines, widgetLines = mapOf(7 to "E1"))
+        assertEquals("E2", defaultEntrIdForNewWidget(state, 8))
+        // 세 번째 위젯: 남은 회선
+        assertEquals("E3", defaultEntrIdForNewWidget(state.copy(widgetLines = mapOf(7 to "E1", 8 to "E2")), 9))
+    }
+
+    @Test
+    fun `새 위젯의 기본 회선은 식별값이 있는 회선에서만 고른다`() {
+        val state = UsageState(lines = listOf(UsageLine(entrId = " ", xuserId = "X9", planName = "번호 없음")) + lines)
+        assertEquals("E1", defaultEntrIdForNewWidget(state, 7))
+    }
+
+    @Test
+    fun `모든 회선을 다른 위젯이 쓰고 있으면 기본 선택을 두지 않는다`() {
+        // 겹쳐 보이느니 "앱에서 고른 회선 따라가기"로 두는 편이 낫다
+        val state = UsageState(lines = lines, widgetLines = mapOf(7 to "E1", 8 to "E2", 9 to "E3"))
+        assertNull(defaultEntrIdForNewWidget(state, 10))
+        // 회선 목록이 비어 있으면(로그인 전) 고를 것도 없다
+        assertNull(defaultEntrIdForNewWidget(UsageState(), 7))
+    }
+
+    @Test
+    fun `이 위젯이 이미 쓴 회선은 다른 위젯 몫으로 세지 않는다`() {
+        // 이 위젯에 지정된 회선은 자기 몫이라, 아직 아무도 쓰지 않은 첫 회선으로 다시 고른다
+        val state = UsageState(lines = lines, widgetLines = mapOf(7 to "E1"))
+        assertEquals("E1", defaultEntrIdForNewWidget(state, 7))
+        // 다른 새 위젯에게는 7번 위젯이 쓴 E1 다음 회선을 준다
+        assertEquals("E2", defaultEntrIdForNewWidget(state, 8))
+    }
+
+    @Test
     fun `예전에 지정한 위젯이 가리키던 회선이 사라지면 안내 화면을 그린다`() {
         // 회선 목록에서 빠진 entrId가 widgetLines에 남아 있어도, 그 회선의 스냅샷이 없으면 안내 화면이다
         val state = UsageState(
