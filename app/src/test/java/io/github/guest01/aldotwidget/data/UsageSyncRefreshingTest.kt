@@ -67,10 +67,20 @@ class UsageSyncRefreshingTest {
         private val snapshot: UsageSnapshot,
         var onLine: suspend (UsageLine) -> UsageSnapshot = { throw IOException("not set") },
     ) : UsageGateway {
-        override suspend fun fetchUsage(selectedEntrId: String?): UsageFetch =
-            UsageFetch(snapshot, lines, lines.first().entrId)
+        /** 전체 조회(fetchUsage)를 부른 횟수. 위젯 회선만 받을 때는 0이어야 한다 */
+        var fullFetches = 0
+        /** 회선 하나씩 받은 순서 (entrId) */
+        val fetchedLines = mutableListOf<String>()
 
-        override suspend fun fetchUsageForLine(line: UsageLine): UsageSnapshot = onLine(line)
+        override suspend fun fetchUsage(selectedEntrId: String?): UsageFetch {
+            fullFetches++
+            return UsageFetch(snapshot, lines, lines.first().entrId)
+        }
+
+        override suspend fun fetchUsageForLine(line: UsageLine): UsageSnapshot {
+            fetchedLines += line.entrId
+            return onLine(line)
+        }
 
         override suspend fun extendSession() = Unit
     }
@@ -91,8 +101,8 @@ class UsageSyncRefreshingTest {
         gateway: UsageGateway,
         redraw: () -> Unit,
         extendAt: Long = System.currentTimeMillis(),
-    ): UsageSync {
-        val context = RuntimeEnvironment.getApplication()
+        enqueue: (Set<String>?) -> Unit = {},
+    ): UsageSync {        val context = RuntimeEnvironment.getApplication()
         return UsageSync(
             context = context,
             repository = gateway,
@@ -103,6 +113,8 @@ class UsageSyncRefreshingTest {
             notifier = Notifier(context),
             refreshLog = RefreshLog(context),
             widgetUpdater = { redraw() },
+            enqueueRefresh = enqueue,
+            online = { true },
         )
     }
 
@@ -200,5 +212,118 @@ class UsageSyncRefreshingTest {
         runBlocking { sync.workerRefresh(fromBackground = true) }
 
         assertEquals("주기 작업이 남의 표시를 지우면 위젯이 갱신 중을 일찍 놓는다", 5_000L, store.current.refreshingSince)
+    }
+
+    @Test
+    fun `위젯 새로고침은 체크한 회선만 받고 전체 조회는 하지 않는다`() {
+        // 회선 목록 API + 앱 선택 회선을 다시 받지 않고, 체크한 두 회선만 한 번씩 조회한다
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot(),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+                widgetLines = mapOf(1 to "E2"),
+                widgetRefreshLines = mapOf(1 to setOf("E2")),
+            )
+        )
+        val gateway = FakeGateway(lines, snapshot()) { line ->
+            snapshot(line.phoneMasked, used = 7_000)
+        }
+        var redraws = 0
+        val sync = syncWith(store, gateway, { redraws++ })
+
+        val status = runBlocking { sync.workerRefresh(fromBackground = false, targetEntrIds = listOf("E2")) }
+
+        assertEquals(SyncStatus.OK, status)
+        assertEquals("전체 조회를 하면 체크한 회선만 받는 의미가 없다", 0, gateway.fullFetches)
+        assertEquals(listOf("E2"), gateway.fetchedLines)
+        assertNotNull(store.current.lineSnapshot("E2"))
+        assertEquals("E1의 앱 스냅샷은 다른 회선이므로 그대로", snapshot("010-11**-11**"), store.current.snapshot)
+        assertNull(store.current.refreshingSince)
+        assertTrue(store.current.refreshingLines.isEmpty())
+        assertTrue(redraws >= 1)
+    }
+
+    @Test
+    fun `체크한 회선에 앱에서 보던 회선이 있으면 앱 화면 값도 바뀐다`() {
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot("010-11**-11**", used = 1_000),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+                widgetRefreshLines = mapOf(1 to setOf("E1")),
+            )
+        )
+        val fresh = snapshot("010-11**-11**", used = 9_000)
+        val gateway = FakeGateway(lines, snapshot()) { fresh }
+        val sync = syncWith(store, gateway, { })
+
+        runBlocking { sync.workerRefresh(fromBackground = false, targetEntrIds = listOf("E1")) }
+
+        assertEquals("앱 화면이 보던 회선이면 그 값도 새로 받은 값으로", fresh, store.current.snapshot)
+        assertEquals(fresh, store.current.lineSnapshot("E1"))
+    }
+
+    @Test
+    fun `회선 목록을 아직 받지 못했으면 체크한 회선 대신 전체 갱신을 한다`() {
+        // 로그인 직후처럼 lines가 비어 있으면 entrId만으로 조회할 수 없다: 목록까지 받아야 한다
+        val store = MemoryStore(UsageState(status = SyncStatus.NEVER, refreshingSince = 5_000L))
+        val gateway = FakeGateway(lines, snapshot()) { snapshot() }
+        val sync = syncWith(store, gateway, { })
+
+        val status = runBlocking { sync.workerRefresh(fromBackground = false, targetEntrIds = listOf("E2")) }
+
+        assertEquals(SyncStatus.OK, status)
+        assertEquals(1, gateway.fullFetches)
+        assertEquals(SyncStatus.OK, store.current.status)
+        assertNull(store.current.refreshingSince)
+    }
+
+    @Test
+    fun `위젯 버튼은 체크한 회선을 작업에 넘기고 그 회선만 갱신 중으로 표시한다`() {
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot(),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+                widgetLines = mapOf(1 to "E1", 2 to "E2"),
+                widgetRefreshLines = mapOf(1 to setOf("E1", "E2")),
+            )
+        )
+        val gateway = FakeGateway(lines, snapshot())
+        val enqueued = mutableListOf<Set<String>?>()
+        val sync = syncWith(store, gateway, { }, enqueue = { enqueued += it })
+
+        val accepted = runBlocking { sync.requestWidgetRefresh(1) }
+
+        assertTrue(accepted)
+        assertEquals(listOf<Set<String>?>(setOf("E1", "E2")), enqueued)
+        assertNotNull(store.current.refreshingSince)
+        assertEquals("그 위젯에서 체크한 회선만 갱신 중", setOf("E1", "E2"), store.current.refreshingLines)
+        // 2번 위젯은 E2를 보여 주므로 갱신 중이다 (대상에 들어 있다)
+        assertTrue(store.current.isWidgetRefreshing(2, System.currentTimeMillis()))
+    }
+
+    @Test
+    fun `체크도 표시 회선도 없는 위젯은 전체 갱신을 건다`() {
+        val store = MemoryStore(
+            UsageState(
+                snapshot = snapshot(),
+                status = SyncStatus.OK,
+                lines = lines,
+                selectedEntrId = "E1",
+            )
+        )
+        val gateway = FakeGateway(lines, snapshot())
+        val enqueued = mutableListOf<Set<String>?>()
+        val sync = syncWith(store, gateway, { }, enqueue = { enqueued += it })
+
+        runBlocking { sync.requestWidgetRefresh(9) }
+
+        assertEquals(listOf<Set<String>?>(null), enqueued)
+        assertTrue("전체 갱신은 예전처럼 모든 위젯이 갱신 중", store.current.refreshingLines.isEmpty())
     }
 }

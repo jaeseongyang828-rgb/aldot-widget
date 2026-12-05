@@ -39,6 +39,41 @@ fun UsageState.lineSnapshot(entrId: String?): UsageSnapshot? {
 }
 
 /**
+ * 이 위젯의 `↻`를 누를 때 함께 새로고침할 회선들 (v1.3.0).
+ *
+ * - 위젯 설정 화면에서 체크한 회선이 있으면 그 집합
+ * - 체크한 값이 없으면 이 위젯에 지정한 표시 회선 하나 (예전처럼 그 위젯의 값만 받는다)
+ * - 표시 회선도 지정하지 않았으면 null: 앱과 마찬가지로 전체를 받는다
+ *
+ * 저장된 값은 [normalizeLineKey]로 정리해서 돌려준다 (공백이 남은 예전 값도 같은 회선으로 본다).
+ */
+fun UsageState.refreshTargetsForWidget(appWidgetId: Int?): Set<String>? {
+    val checked = appWidgetId?.let { widgetRefreshLines[it] }
+        ?.mapNotNull(::normalizeLineKey)
+        ?.toSet()
+        .orEmpty()
+    if (checked.isNotEmpty()) return checked
+    // 체크한 회선이 없는 예전 위젯은 표시 회선만 새로고침한다 (v1.2.x까지의 동작과 같다)
+    return pinnedEntrId(appWidgetId)?.let { setOf(it) }
+}
+
+/**
+ * 이 위젯이 지금 "갱신 중"을 보여 줄지 (v1.3.0).
+ *
+ * 위젯 `↻`는 그 위젯에서 체크한 회선만 받는다. A 회선만 새로고침할 때 다른 회선을 보여 주는
+ * B 위젯까지 "갱신 중"으로 바뀌면 잘못된 표시라서, [UsageState.refreshingLines]에 든 회선을 보여 주는
+ * 위젯만 표시한다. refreshingLines가 비어 있으면(앱 화면·주기 갱신·전체 갱신) 모든 위젯이 표시한다.
+ *
+ * 표시 회선을 지정하지 않은 위젯은 앱에서 고른 회선을 보여 주므로, 그 회선이 갱신 중이면 표시한다.
+ */
+fun UsageState.isWidgetRefreshing(appWidgetId: Int?, now: Long): Boolean {
+    if (!RefreshPolicy.isRefreshing(refreshingSince, now)) return false
+    if (refreshingLines.isEmpty()) return true
+    val shown = pinnedEntrId(appWidgetId) ?: snapshotEntrId() ?: return false
+    return refreshingLines.any { normalizeLineKey(it) == shown }
+}
+
+/**
  * 이 위젯이 그릴 사용량.
  * 지정이 없으면 앱에서 고른 회선의 스냅샷, 지정이 있으면 그 회선의 스냅샷(아직 받은 값이 없으면 null).
  */

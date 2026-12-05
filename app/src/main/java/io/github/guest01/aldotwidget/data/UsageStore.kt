@@ -47,6 +47,18 @@ data class UsageState(
      * 값이 없으면 그 위젯은 앱에서 고른 회선(snapshot)을 따르고, 있으면 lineSnapshots에서 그 회선 값을 그린다
      */
     val widgetLines: Map<Int, String> = emptyMap(),
+    /**
+     * 위젯(appWidgetId)마다 `↻`를 누를 때 함께 새로고침할 회선의 entrId 집합 (v1.3.0).
+     * 비어 있으면 그 위젯에 지정한 표시 회선 하나만, 표시 회선도 지정하지 않았으면 전체를 받는다
+     * (WidgetLines.refreshTargetsForWidget)
+     */
+    val widgetRefreshLines: Map<Int, Set<String>> = emptyMap(),
+    /**
+     * 지금 `갱신 중`을 표시할 회선의 entrId 집합 (v1.3.0).
+     * 위젯마다 체크한 회선만 받을 때 그 회선을 보여 주는 위젯만 "갱신 중"으로 바뀌게 한다.
+     * 비어 있으면(앱 화면·주기 갱신·전체 갱신) 예전처럼 모든 화면·위젯이 표시한다
+     */
+    val refreshingLines: Set<String> = emptySet(),
 ) {
     /** 지금 사용량을 보여 주는 회선 (고른 회선이 없으면 첫 번째) */
     val activeLine: UsageLine? get() = pickLine(lines, selectedEntrId)

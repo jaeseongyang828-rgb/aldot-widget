@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import io.github.guest01.aldotwidget.AldotApp
 import io.github.guest01.aldotwidget.data.SyncStatus
 
@@ -21,8 +22,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val container = (applicationContext as AldotApp).container
         val sync = container.usageSync
         val fromBackground = inputData.getBoolean(KEY_FROM_BACKGROUND, false)
+        // 위젯의 ↻에서 체크한 회선들 (v1.3.0). 없으면 앱 화면·주기 갱신처럼 전체를 받는다
+        val targetEntrIds = inputData.getNullableStringArray(KEY_TARGET_ENTR_IDS)?.filterNotNull().orEmpty()
         // 한 번짜리 작업은 끝날 때 "갱신 중" 표시를 확실히 지운다 (workerRefresh, v1.2.1)
-        val status = sync.workerRefresh(fromBackground = fromBackground)
+        val status = sync.workerRefresh(fromBackground = fromBackground, targetEntrIds = targetEntrIds)
         // 자동 갱신에 얹어 하루 한 번 새 버전을 확인한다 (실패해도 갱신 결과와 상관없다)
         if (fromBackground) container.updates.checkIfDue()
         return when (status) {
@@ -36,18 +39,31 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         /** 자동 갱신에서 실행됐는지. 사용자가 보고 있지 않을 때만 재로그인 알림을 보낸다. */
         const val KEY_FROM_BACKGROUND = "from_background"
 
+        /** 위젯에서 체크한 회선들의 entrId (StringArray). 없으면 전체 갱신 (v1.3.0) */
+        const val KEY_TARGET_ENTR_IDS = "target_entr_ids"
+
         private const val UNIQUE_REFRESH_NOW = "usage-refresh-now"
         private const val MAX_RETRIES = 2
 
-        /** 지금 한 번 조회. 이미 예약돼 있으면 새로 만들지 않는다 (버튼 연타 방지). */
-        fun enqueueNow(context: Context) {
-            val request = OneTimeWorkRequestBuilder<RefreshWorker>()
+        /**
+         * 지금 한 번 조회.
+         *
+         * @param targetEntrIds 위젯에서 체크한 회선들. 있으면 그 회선만 빠르게 받는다.
+         *   없으면(null) 전체를 받는다. 이미 예약된 작업이 있으면 그 뒤에 붙여(APPEND_OR_REPLACE)
+         *   이번에 체크한 회선을 반드시 받게 한다: KEEP은 돌고 있는 작업에 합쳐져 새 대상을 놓친다 (v1.3.0)
+         */
+        fun enqueueNow(context: Context, targetEntrIds: Collection<String>? = null) {
+            val builder = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
                 )
-                .build()
+            val keys = targetEntrIds?.filter { it.isNotBlank() }.orEmpty()
+            if (keys.isNotEmpty()) {
+                builder.setInputData(workDataOf(KEY_TARGET_ENTR_IDS to keys.toTypedArray()))
+            }
+            val request = builder.build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork(UNIQUE_REFRESH_NOW, ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork(UNIQUE_REFRESH_NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }

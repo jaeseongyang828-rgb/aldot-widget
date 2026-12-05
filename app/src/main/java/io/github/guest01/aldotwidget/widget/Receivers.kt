@@ -28,7 +28,11 @@ abstract class LineAwareWidgetReceiver : GlanceAppWidgetReceiver() {
             runCatching {
                 app.container.usageStore.update { state ->
                     val removed = appWidgetIds.toSet()
-                    state.copy(widgetLines = state.widgetLines.filterKeys { it !in removed })
+                    state.copy(
+                        widgetLines = state.widgetLines.filterKeys { it !in removed },
+                        // 그 위젯에서 체크해 둔 새로고침 대상도 같이 지운다 (v1.3.0)
+                        widgetRefreshLines = state.widgetRefreshLines.filterKeys { it !in removed },
+                    )
                 }
             }.onFailure { Log.w(TAG, "widget line cleanup failed", it) }
         }

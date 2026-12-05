@@ -58,13 +58,13 @@ import io.github.guest01.aldotwidget.MainActivity
 import io.github.guest01.aldotwidget.R
 import io.github.guest01.aldotwidget.WidgetOpen
 import io.github.guest01.aldotwidget.data.Quota
-import io.github.guest01.aldotwidget.data.RefreshPolicy
 import io.github.guest01.aldotwidget.data.SyncStatus
 import io.github.guest01.aldotwidget.data.ThemeColor
 import io.github.guest01.aldotwidget.data.UsageFormat
 import io.github.guest01.aldotwidget.data.UsageSnapshot
 import io.github.guest01.aldotwidget.data.UsageState
 import io.github.guest01.aldotwidget.data.WidgetLineInfo
+import io.github.guest01.aldotwidget.data.isWidgetRefreshing
 import io.github.guest01.aldotwidget.data.pinnedEntrId
 import io.github.guest01.aldotwidget.data.sampleSnapshot
 import io.github.guest01.aldotwidget.data.snapshotForWidget
@@ -158,6 +158,8 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
     val configAction = appWidgetId?.let { configureAction(context, it) }
     // 위젯 본문을 누르면 앱이 열린다. 이 위젯에 지정된 회선을 함께 넘겨 앱이 그 회선을 바로 보여 준다 (v1.2.2)
     val openApp = openAppAction(context, appWidgetId, state?.pinnedEntrId(appWidgetId))
+    // 이 위젯의 ↻는 그 위젯에서 체크한 회선만 받는다 (v1.3.0). 그래서 위젯 번호를 함께 보낸다
+    val refresh = refreshAction(appWidgetId)
 
     Box(
         modifier = GlanceModifier
@@ -174,8 +176,8 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
                 if (tiny) Message(true, "로그인 필요", "눌러서 열기") else Message(false, "로그인이 필요해요", "눌러서 앱 열기")
             // 회선을 지정했는데 그 회선의 사용량을 아직 받은 적이 없다 (방금 지정했거나 첫 갱신 전)
             lineInfo != null && snapshot == null -> {
-                PinnedPending(lineInfo, layout, configAction)
-                if (!tiny) CornerRefresh(RefreshPolicy.isRefreshing(state.refreshingSince, System.currentTimeMillis()))
+                PinnedPending(lineInfo, layout, configAction, refresh)
+                if (!tiny) CornerRefresh(state.isWidgetRefreshing(appWidgetId, System.currentTimeMillis()), refresh)
             }
             snapshot == null && state.status == SyncStatus.ERROR ->
                 if (tiny) Message(true, "갱신 실패", "눌러서 열기") else Message(false, "불러오지 못했어요", "눌러서 앱 열기")
@@ -184,17 +186,17 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
                 if (tiny) Message(true, appName, "눌러서 시작") else Message(false, appName, "눌러서 로그인")
             }
             else -> {
-                val status = statusOf(snapshot, state)
+                val status = statusOf(snapshot, state, appWidgetId)
                 // 지정된 회선이 있는 위젯은 첫 줄에 그 회선 이름을 보여 준다 (위젯이 둘일 때 어느 회선인지 구분된다)
                 val lineName = if (lineInfo != null) snapshot.partnerName ?: lineInfo.name else null
                 when (layout) {
-                    WidgetLayout.TINY -> Tiny(snapshot, status, size)
+                    WidgetLayout.TINY -> Tiny(snapshot, status, size, refresh)
                     WidgetLayout.COMPACT -> Compact(snapshot, status, size, lineName, configAction)
                     WidgetLayout.SQUARE -> Square(snapshot, status, size, lineName, configAction)
                     WidgetLayout.WIDE -> Wide(snapshot, status, size, lineName, configAction)
                 }
                 // 1×1은 아래 시각 줄이 새로고침 버튼이다
-                if (!tiny) CornerRefresh(status.refreshing)
+                if (!tiny) CornerRefresh(status.refreshing, refresh)
             }
         }
     }
@@ -205,13 +207,13 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
  * 그 회선의 이름과 번호를 보여 주고, 새로고침하면 받아 온다는 것을 알린다 (이름을 누르면 회선을 바꾸는 화면이 열린다).
  */
 @Composable
-private fun PinnedPending(info: WidgetLineInfo, layout: WidgetLayout, configAction: Action?) {
+private fun PinnedPending(info: WidgetLineInfo, layout: WidgetLayout, configAction: Action?, refresh: Action) {
     when (layout) {
         WidgetLayout.TINY ->
             // 1×1은 좁아서 두 줄만 넣고, 누르면 새로고침한다 (아래 시각 줄 대신 전체가 버튼)
             Column(
                 GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)
-                    .clickable(actionRunCallback<RefreshAction>()),
+                    .clickable(refresh),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -250,6 +252,14 @@ private fun NameLine(name: String, configAction: Action?, sizeSp: Int = 11) {
 }
 
 /**
+ * 이 위젯의 ↻ 동작. 위젯 번호를 함께 넘겨, 그 위젯에서 체크한 회선만 받게 한다 (v1.3.0).
+ * 번호를 모르는 미리보기에서는 예전처럼 전체를 받는 버튼을 둔다.
+ */
+private fun refreshAction(appWidgetId: Int?): Action =
+    if (appWidgetId == null) actionRunCallback<RefreshAction>()
+    else actionRunCallback<RefreshAction>(actionParametersOf(APP_WIDGET_ID to appWidgetId))
+
+/**
  * 위젯 본문(통신사 이름·새로고침 버튼을 뺀 나머지)을 눌러 앱을 열 때, 이 위젯에 지정된 회선을 함께 넘긴다 (v1.2.2).
  * 위젯마다 data URI가 달라야 PendingIntent가 서로 덮어쓰지 않는다.
  */
@@ -266,17 +276,15 @@ private fun configureAction(context: Context, appWidgetId: Int): Action =
             .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             // 위젯마다 다른 PendingIntent가 되게 (같은 위젯이면 늘 같은 동작이다)
             .setData(Uri.parse("aldotwidget://widget-configure/$appWidgetId")),
-        actionParametersOf(WIDGET_ID_KEY to appWidgetId),
+        actionParametersOf(APP_WIDGET_ID to appWidgetId),
     )
 
-/** 같은 위젯의 이름 클릭이 다른 위젯 클릭과 섞이지 않게 하는 구분값 */
-private val WIDGET_ID_KEY = androidx.glance.action.ActionParameters.Key<Int>("appWidgetId")
-
-private fun statusOf(snapshot: UsageSnapshot, state: UsageState): WidgetStatus {
+private fun statusOf(snapshot: UsageSnapshot, state: UsageState, appWidgetId: Int?): WidgetStatus {
     val now = Instant.now()
     val zone = ZoneId.systemDefault()
     val failed = state.status == SyncStatus.ERROR
-    val refreshing = RefreshPolicy.isRefreshing(state.refreshingSince, now.toEpochMilli())
+    // 이 위젯에서 체크하지 않은 회선을 받는 중이면 이 위젯은 "갱신 중"이 아니다 (v1.3.0)
+    val refreshing = state.isWidgetRefreshing(appWidgetId, now.toEpochMilli())
     return WidgetStatus(
         failed = failed,
         refreshing = refreshing,
@@ -287,7 +295,7 @@ private fun statusOf(snapshot: UsageSnapshot, state: UsageState): WidgetStatus {
 
 /** 1×1: 가운데 고리 안에 남은 용량, 아래 시각 줄을 누르면 새로고침 */
 @Composable
-private fun Tiny(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
+private fun Tiny(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize, refresh: Action) {
     Column(
         modifier = GlanceModifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -310,7 +318,7 @@ private fun Tiny(snapshot: UsageSnapshot, status: WidgetStatus, size: DpSize) {
             modifier = GlanceModifier
                 .fillMaxWidth()
                 .height(TINY_STATUS_HEIGHT)
-                .clickable(actionRunCallback<RefreshAction>()),
+                .clickable(refresh),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -528,10 +536,10 @@ private fun WarningIcon(size: Dp) {
 
 /** 2×1 이상: 오른쪽 위 새로고침. 아이콘 가장자리가 위·오른쪽 16dp에 오도록 40dp 버튼을 5dp 안쪽에 둔다. */
 @Composable
-private fun CornerRefresh(refreshing: Boolean) {
+private fun CornerRefresh(refreshing: Boolean, refresh: Action) {
     Box(GlanceModifier.fillMaxSize().padding(5.dp), contentAlignment = Alignment.TopEnd) {
         Box(
-            modifier = GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(actionRunCallback<RefreshAction>()),
+            modifier = GlanceModifier.size(40.dp).cornerRadius(20.dp).clickable(refresh),
             contentAlignment = Alignment.Center,
         ) {
             if (refreshing) {

@@ -25,8 +25,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -66,6 +69,8 @@ import io.github.guest01.aldotwidget.data.pinnedEntrId
 import io.github.guest01.aldotwidget.data.snapshotEntrId
 import io.github.guest01.aldotwidget.ui.main.LineOption
 import io.github.guest01.aldotwidget.ui.main.MaxContentWidth
+import io.github.guest01.aldotwidget.ui.main.lineSubtitle
+import io.github.guest01.aldotwidget.ui.main.lineTitle
 import io.github.guest01.aldotwidget.ui.settings.AppIcon
 import io.github.guest01.aldotwidget.ui.settings.WideButton
 import io.github.guest01.aldotwidget.ui.theme.AldotTheme
@@ -114,9 +119,9 @@ class WidgetConfigActivity : ComponentActivity() {
             AldotWidgetTheme(themeColor = settings?.themeColor ?: ThemeColor.DEFAULT) {
                 val state by container.usageStore.state.collectAsStateWithLifecycle(initialValue = null)
                 val scope = rememberCoroutineScope()
-                val save: (String?) -> Unit = { entrId ->
+                val save: (String?, List<String>) -> Unit = { entrId, refreshKeys ->
                     scope.launch {
-                        applySelection(container, appWidgetId, entrId)
+                        applySelection(container, appWidgetId, entrId, refreshKeys)
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                         finish()
                     }
@@ -124,7 +129,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 val openApp: () -> Unit = {
                     scope.launch {
                         // 앱을 열어 로그인하게 하더라도 위젯은 기본값(앱 선택 따라가기)으로 남겨 둔다
-                        applySelection(container, appWidgetId, null)
+                        applySelection(container, appWidgetId, null, emptyList())
                         startActivity(Intent(this@WidgetConfigActivity, MainActivity::class.java))
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                         finish()
@@ -141,26 +146,40 @@ class WidgetConfigActivity : ComponentActivity() {
         }
     }
 
-    /** 고른 회선을 이 위젯에 저장하고 위젯을 다시 그린다. entrId가 null이면 "앱에서 고른 회선 따라가기" */
+    /**
+     * 고른 회선과 `↻` 때 함께 새로고침할 회선들을 이 위젯에 저장하고 위젯을 다시 그린다.
+     * [entrId]가 null이면 "앱에서 고른 회선 따라가기"라서 새로고침 대상 지정도 함께 지운다 (v1.3.0).
+     */
     private suspend fun applySelection(
         container: AppContainer,
         appWidgetId: Int,
         entrId: String?,
+        refreshKeys: List<String> = emptyList(),
     ) {
         val normalized = normalizeLineKey(entrId)
+        // 표시 회선을 고르지 않았으면(따라가기) 새로고침 대상도 따로 두지 않는다
+        val targets = if (normalized == null) emptySet() else refreshKeys.mapNotNull(::normalizeLineKey).toSet()
         var needsRefresh = false
+        var missingTargets: Set<String>? = null
         container.usageStore.update { state ->
             val widgetLines = state.widgetLines.toMutableMap()
             if (normalized == null) widgetLines.remove(appWidgetId) else widgetLines[appWidgetId] = normalized
+            val widgetRefreshLines = state.widgetRefreshLines.toMutableMap()
+            if (targets.isEmpty()) widgetRefreshLines.remove(appWidgetId)
+            else widgetRefreshLines[appWidgetId] = targets
             // 이 회선의 사용량을 아직 받은 적이 없으면 바로 받아 오게 한다 (앱에서 고른 회선과 같은 회선이면 이미 있다)
-            needsRefresh = normalized != null &&
-                normalized != state.snapshotEntrId() &&
-                state.lineSnapshot(normalized) == null
-            state.copy(widgetLines = widgetLines)
+            val shownKey = state.snapshotEntrId()
+            val missing = targets.filter { it != shownKey && state.lineSnapshot(it) == null }
+            val shownMissing = normalized != null && normalized != shownKey && state.lineSnapshot(normalized) == null
+            needsRefresh = shownMissing || missing.isNotEmpty()
+            // 체크한 회선이 있으면 그 회선들만 빨리 받는다. 표시 회선의 값이 아직 없으면 그것도 함께
+            missingTargets = if (!needsRefresh) null
+            else (targets + listOfNotNull(normalized.takeIf { shownMissing })).toSet().takeIf { it.isNotEmpty() }
+            state.copy(widgetLines = widgetLines, widgetRefreshLines = widgetRefreshLines)
         }
         // 이 회선의 사용량을 바로 받아 오게 한다. 걸어 둔 작업은 끝날 때 "갱신 중" 표시를 스스로 지우므로
         // (UsageSync.workerRefresh), 여기서 따로 상태를 건드리지 않아도 된다
-        if (needsRefresh) RefreshWorker.enqueueNow(this)
+        if (needsRefresh) RefreshWorker.enqueueNow(this, missingTargets)
         // 이 위젯만 다시 그린다 (다른 위젯은 자기 회선을 그대로 보여 주고 있다)
         runCatching {
             UsageWidget().update(this, GlanceAppWidgetManager(this).getGlanceIdBy(appWidgetId))
@@ -184,17 +203,25 @@ private fun WidgetConfigScreen(
     state: UsageState?,
     appWidgetId: Int,
     isNewWidget: Boolean,
-    onSave: (String?) -> Unit,
+    onSave: (String?, List<String>) -> Unit,
     onOpenApp: () -> Unit,
 ) {
     val colors = AldotTheme.colors
     // 화면을 돌려도 고르던 값이 유지되게 한다
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    // `↻` 때 함께 새로고침할 회선들 (v1.3.0)
+    var refreshKeys by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (!initialized && state != null) {
             chosen = state.pinnedEntrId(appWidgetId)
                 ?: if (isNewWidget) defaultEntrIdForNewWidget(state, appWidgetId) else null
+            // 저장해 둔 체크가 있으면 그대로, 없으면 지금 표시할 회선 하나만 체크해 둔다
+            val saved = state.widgetRefreshLines[appWidgetId].orEmpty()
+                .mapNotNull(::normalizeLineKey)
+                // 계정에서 사라진 회선은 체크 목록에도 남기지 않는다
+                .filter { key -> state.lines.any { normalizeLineKey(it.entrId) == key } }
+            refreshKeys = saved.takeIf { it.isNotEmpty() } ?: listOfNotNull(normalizeLineKey(chosen))
             initialized = true
         }
     }
@@ -220,18 +247,41 @@ private fun WidgetConfigScreen(
                             CircularProgressIndicator(Modifier.size(24.dp), color = colors.accent, strokeWidth = 2.5.dp)
                         }
                         lines.isEmpty() && state.lines.isEmpty() -> GuidanceCard()
-                        else -> Options(lines = lines, allLineCount = state.lines.size, chosen = chosen, onSelect = { chosen = it })
+                        else -> {
+                            Options(
+                                lines = lines,
+                                allLineCount = state.lines.size,
+                                chosen = chosen,
+                                onSelect = { entrId ->
+                                    chosen = entrId
+                                    // 표시할 회선을 바꾸면 그 회선도 새로고침 대상에 넣는다 (그 위젯이 보여 주는 값이다)
+                                    val key = normalizeLineKey(entrId)
+                                    if (key != null && key !in refreshKeys) refreshKeys = refreshKeys + key
+                                },
+                            )
+                            // 표시할 회선을 고른 뒤에만 `↻` 대상 회선을 고를 수 있다 (v1.3.0)
+                            chosen?.let { shown ->
+                                RefreshTargets(
+                                    lines = lines,
+                                    shown = shown,
+                                    checked = refreshKeys,
+                                    onToggle = { entrId, on ->
+                                        refreshKeys = if (on) (refreshKeys + entrId).distinct() else refreshKeys - entrId
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }
             Column(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth()) {
                 if (state != null && lines.isEmpty()) {
                     // 로그인 전: 위젯 배치를 막지 않으면서 앱에서 로그인하도록 안내한다
-                    WideButton("앱에서 고른 회선 따라가기", primary = true, onClick = { onSave(null) })
+                    WideButton("앱에서 고른 회선 따라가기", primary = true, onClick = { onSave(null, emptyList()) })
                     Spacer(Modifier.height(8.dp))
                     WideButton("앱 열기", primary = false, onClick = onOpenApp)
                 } else {
-                    WideButton("저장", primary = true, enabled = state != null, onClick = { onSave(chosen) })
+                    WideButton("저장", primary = true, enabled = state != null, onClick = { onSave(chosen, refreshKeys) })
                 }
                 Text(
                     "위젯을 놓은 뒤에도 왼쪽 위 통신사 이름을 누르면 여기로 돌아와요",
@@ -286,6 +336,70 @@ private fun Options(
         }
         SectionLabel("또는")
         FollowAppOption(selected = chosen == null, onClick = { onSelect(null) })
+    }
+}
+
+/**
+ * `↻`를 누를 때 함께 새로고침할 회선을 고르는 체크박스 목록 (v1.3.0).
+ *
+ * 위젯의 새로고침 버튼이 다섯 회선을 모두 받으면 느리다. 그 위젯에서 보고 싶은 회선만 체크해 두면
+ * 그 회선들만 빠르게 받아 온다. 지금 위젯이 보여 주는 회선에는 "표시 중"을 붙여 구분한다.
+ */
+@Composable
+private fun RefreshTargets(
+    lines: List<UsageLine>,
+    shown: String,
+    checked: List<String>,
+    onToggle: (String, Boolean) -> Unit,
+) {
+    val colors = AldotTheme.colors
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SectionLabel("↻ 누를 때 같이 새로고침할 회선")
+        Text(
+            "위젯의 새로고침 버튼을 누르면 체크한 회선의 사용량을 함께 받아 와요",
+            fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+        )
+        lines.forEach { line ->
+            val selected = line.entrId in checked
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (selected) colors.stage else colors.bg)
+                    .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle(line.entrId, it) })
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = selected,
+                    // 줄 전체가 누를 수 있게 하고(위 toggleable), 체크 상자 자체는 보이기만 하게 한다
+                    onCheckedChange = null,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = colors.accent,
+                        uncheckedColor = colors.muted,
+                        checkmarkColor = colors.bg,
+                    ),
+                )
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(
+                        lineTitle(line), fontSize = 15.sp, lineHeight = 20.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = lineSubtitle(line)
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (line.entrId.trim() == shown.trim()) {
+                    Text("표시 중", fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                }
+            }
+        }
     }
 }
 

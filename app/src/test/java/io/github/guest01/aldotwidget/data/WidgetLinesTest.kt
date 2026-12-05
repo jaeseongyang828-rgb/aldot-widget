@@ -1,6 +1,7 @@
 package io.github.guest01.aldotwidget.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -206,6 +207,9 @@ class WidgetLinesTest {
         assertEquals("E1", decoded.selectedEntrId)
         assertTrue(decoded.lineSnapshots.isEmpty())
         assertTrue(decoded.widgetLines.isEmpty())
+        // v1.2.1까지 저장된 JSON에는 widgetRefreshLines·refreshingLines가 없다 (v1.3.0)
+        assertTrue(decoded.widgetRefreshLines.isEmpty())
+        assertTrue(decoded.refreshingLines.isEmpty())
 
         val state = UsageState(
             snapshot = snapshot("010-11**-11**", "티플러스"),
@@ -214,7 +218,63 @@ class WidgetLinesTest {
             selectedEntrId = "E1",
             lineSnapshots = mapOf("E2" to snapshot("010-22**-22**", "모빙")),
             widgetLines = mapOf(7 to "E2", 8 to "E1"),
+            widgetRefreshLines = mapOf(7 to setOf("E1", "E2")),
+            refreshingLines = setOf("E2"),
         )
         assertEquals(state, UsageStateJson.decode(UsageStateJson.encode(state)))
+    }
+
+    @Test
+    fun `새로고침 대상은 체크한 회선들, 없으면 표시 회선, 둘 다 없으면 전체`() {
+        val state = UsageState(
+            lines = lines,
+            widgetLines = mapOf(7 to "E1", 8 to "E2"),
+            widgetRefreshLines = mapOf(7 to setOf("E1", "E3")),
+        )
+        // 체크한 회선이 있으면 표시 회선과 상관없이 그 회선들만 받는다
+        assertEquals(setOf("E1", "E3"), state.refreshTargetsForWidget(7))
+        // 체크가 없는 위젯은 표시 회선 하나
+        assertEquals(setOf("E2"), state.refreshTargetsForWidget(8))
+        // 표시 회선도 없는 위젯은 전체
+        assertNull(state.refreshTargetsForWidget(9))
+        assertNull(state.refreshTargetsForWidget(null))
+        // 체크가 빈 집합이면 표시 회선으로 돌아가고, 공백이 남은 값은 정리해서 돌려준다
+        val trimmed = UsageState(
+            widgetLines = mapOf(7 to " E1 "),
+            widgetRefreshLines = mapOf(7 to setOf(" "), 8 to setOf(" E2 ")),
+        )
+        assertEquals(setOf("E1"), trimmed.refreshTargetsForWidget(7))
+        assertEquals(setOf("E2"), trimmed.refreshTargetsForWidget(8))
+    }
+
+    @Test
+    fun `체크한 회선을 보여 주는 위젯만 갱신 중을 표시한다`() {
+        val now = 1_793_000_000_000L
+        val state = UsageState(
+            status = SyncStatus.OK,
+            refreshingSince = now - 1_000,
+            refreshingLines = setOf("E1"),
+            lines = lines,
+            selectedEntrId = "E3",
+            widgetLines = mapOf(7 to "E1", 8 to "E2"),
+        )
+        assertTrue("그 회선을 보여 주는 위젯은 갱신 중", state.isWidgetRefreshing(7, now))
+        assertFalse("다른 회선을 보여 주는 위젯은 가만히 둔다", state.isWidgetRefreshing(8, now))
+        assertFalse("앱에서 고른 회선도 아니면 표시하지 않는다", state.isWidgetRefreshing(null, now))
+
+        // 앱에서 고른 회선을 따라가는 위젯은 앱 회선이 갱신 중이면 표시한다
+        val following = state.copy(refreshingLines = setOf("E3"))
+        assertTrue(following.isWidgetRefreshing(9, now))
+        assertFalse(following.isWidgetRefreshing(7, now))
+
+        // 전체 갱신(빈 집합)은 모든 위젯이 표시한다
+        val all = state.copy(refreshingLines = emptySet())
+        assertTrue(all.isWidgetRefreshing(7, now))
+        assertTrue(all.isWidgetRefreshing(9, now))
+        assertTrue(all.isWidgetRefreshing(null, now))
+
+        // 표시 시간이 지나거나(안전 장치) 표시가 없으면 그만 보여 준다
+        assertFalse(all.isWidgetRefreshing(7, now + 3 * 60_000))
+        assertFalse(state.copy(refreshingSince = null).isWidgetRefreshing(7, now))
     }
 }
