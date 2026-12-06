@@ -48,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -100,11 +101,14 @@ import java.time.ZoneId
 internal val MaxContentWidth = 520.dp
 
 /**
- * 위쪽 색 영역 위의 흰 글자. 보조 글자도 네 가지 테마 색 모두에서 대비 4.5:1 이상이 되게
- * 92%까지만 흐리게 한다 (주황이 가장 낮아 4.6).
+ * 위쪽 색 영역 위의 글자. 고른 색의 휘도에 따라 흰색/검정을 쓴다 (v1.4.1).
+ * 흰색을 고르면 흰 글자가 사라지므로 AppColors.onButton을 따른다.
+ * 보조 글자도 대비를 지키도록 92%까지만 흐리게 한다.
  */
-private val OnAccent = Color.White
-private val OnAccentSub = Color.White.copy(alpha = 0.92f)
+private val OnAccent: Color
+    @Composable @ReadOnlyComposable get() = AldotTheme.colors.onButton
+private val OnAccentSub: Color
+    @Composable @ReadOnlyComposable get() = AldotTheme.colors.onButton.copy(alpha = 0.92f)
 
 /**
  * 앱을 열면 보이는 화면 (시안 "앱 화면"의 홈).
@@ -313,6 +317,9 @@ private fun Hero(
  */
 @Composable
 internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
+    // Canvas 안이나 remember 블록에서는 테마를 읽을 수 없어서 미리 꺼내 둔다 (색 위 글자와 같은 흰/검정)
+    val onAccent = AldotTheme.colors.onButton
+    val onAccentSub = onAccent.copy(alpha = 0.92f)
     val ratio = data?.remainingRatio ?: 0f
     // 무제한은 전체량을 알 수 없어 남은 양 자리에 "무제한"을 쓴다
     val totalText = data?.takeUnless { it.unlimited }?.let { UsageFormat.dataKb(it.total).replace(".0 ", " ") }
@@ -364,10 +371,10 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
             val center = Offset(size.width / 2, size.height - 14.dp.toPx())
             val topLeft = Offset(center.x - radius, center.y - radius)
             val arcSize = Size(radius * 2, radius * 2)
-            drawArc(Color.White.copy(alpha = 0.22f), 180f, 180f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(onAccent.copy(alpha = 0.22f), 180f, 180f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             val shown = shownRatio.value
             if (shown > 0.001f) {
-                drawArc(Color.White, 180f, 180f * shown.coerceAtMost(1f), false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(onAccent, 180f, 180f * shown.coerceAtMost(1f), false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -389,12 +396,12 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
             val maxWidthPx = with(LocalDensity.current) { GaugeTextMaxWidth.toPx() }
             val fit = remember(number, unit, total, baseStyle, unitSp, totalSp, maxWidthPx) {
                 val width = measurer.measure(
-                    gaugeNumberText(number, unit, total, unitSp, totalSp), baseStyle, maxLines = 1, softWrap = false,
+                    gaugeNumberText(number, unit, total, unitSp, totalSp, onAccentSub), baseStyle, maxLines = 1, softWrap = false,
                 ).size.width
                 if (width <= maxWidthPx) 1f else maxWidthPx / width
             }
             Text(
-                gaugeNumberText(shownNumber, unit, total, unitSp * fit, totalSp * fit),
+                gaugeNumberText(shownNumber, unit, total, unitSp * fit, totalSp * fit, OnAccentSub),
                 style = baseStyle.copy(
                     fontSize = baseStyle.fontSize * fit, lineHeight = baseStyle.lineHeight * fit,
                     letterSpacing = baseStyle.letterSpacing * fit,
@@ -420,16 +427,22 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
 private val GaugeTextMaxWidth = 192.dp
 
 /** 계기판 큰 숫자 줄: "100.7" + " GB"(작게) + " / 186.7 GB"(더 작고 흐리게) */
-private fun gaugeNumberText(number: String, unit: String, total: String?, unitSp: TextUnit, totalSp: TextUnit) =
-    buildAnnotatedString {
-        append(number)
-        withStyle(SpanStyle(fontSize = unitSp, letterSpacing = 0.sp)) { append(" $unit") }
-        if (total != null) {
-            withStyle(SpanStyle(fontSize = totalSp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, color = OnAccentSub)) {
-                append(" $total")
-            }
+private fun gaugeNumberText(
+    number: String,
+    unit: String,
+    total: String?,
+    unitSp: TextUnit,
+    totalSp: TextUnit,
+    accentSub: Color,
+) = buildAnnotatedString {
+    append(number)
+    withStyle(SpanStyle(fontSize = unitSp, letterSpacing = 0.sp)) { append(" $unit") }
+    if (total != null) {
+        withStyle(SpanStyle(fontSize = totalSp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, color = accentSub)) {
+            append(" $total")
         }
     }
+}
 
 /** 계기판 숫자를 셀 단위: 0에서 target까지 스무 번 안팎으로 바뀌게 1, 2, 5, 10, 20, 50… 중에서 고른다 */
 internal fun countStep(target: Float): Int {

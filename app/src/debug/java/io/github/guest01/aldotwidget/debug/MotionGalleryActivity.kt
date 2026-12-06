@@ -128,7 +128,8 @@ private enum class Flow { WELCOME, STEPS }
  */
 @Composable
 private fun StartFlow(flow: Flow, dark: Boolean, reduce: Boolean, onFlow: (Flow?) -> Unit) {
-    var themeColor by remember { mutableStateOf(ThemeColor.DEFAULT) }
+    // 미리보기에서 고른 색 (v1.4.1: 무지개 슬라이더·빠른 버튼이 넘기는 ARGB)
+    var customColor by remember { mutableStateOf<Int?>(null) }
     val modifier = Modifier.fillMaxSize().background(AldotTheme.colors.bg).windowInsetsPadding(WindowInsets.safeDrawing)
     when (flow) {
         Flow.WELCOME -> {
@@ -139,11 +140,12 @@ private fun StartFlow(flow: Flow, dark: Boolean, reduce: Boolean, onFlow: (Flow?
             // 첫 단계에서 뒤로 가면 환영 화면으로 (안의 단계에서는 OnboardingScreen이 이전 단계로 돌린다)
             BackHandler { onFlow(Flow.WELCOME) }
             // 위젯 단계에서 고른 색이 바로 입혀지게 테마를 한 번 더 감싼다 (움직임 줄이기는 미리보기 스위치 그대로)
-            AldotWidgetTheme(themeColor = themeColor, darkTheme = dark) {
+            AldotWidgetTheme(themeColor = ThemeColor.DEFAULT, customColorArgb = customColor, darkTheme = dark) {
                 CompositionLocalProvider(LocalReduceMotion provides reduce) {
                     OnboardingScreen(
-                        themeColor = themeColor,
-                        onThemeColorChange = { themeColor = it },
+                        themeColor = ThemeColor.DEFAULT,
+                        customColorArgb = customColor,
+                        onColorChange = { customColor = it },
                         refreshInterval = RefreshInterval.DEFAULT,
                         onFinished = { onFlow(null) },
                         modifier = Modifier.fillMaxSize().background(AldotTheme.colors.bg).windowInsetsPadding(WindowInsets.safeDrawing),

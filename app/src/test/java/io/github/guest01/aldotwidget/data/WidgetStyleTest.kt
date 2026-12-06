@@ -67,6 +67,47 @@ class WidgetStyleTest {
     }
 
     @Test
+    fun `위젯 색은 커스텀, 위젯 색, 앱 커스텀, 앱 테마 순서로 고른다`() {
+        val appCustom = 0xFF00AABB.toInt()
+        val widgetCustom = 0xFFFF8800.toInt()
+        val settings = AppSettings(themeColor = ThemeColor.ORANGE, customColorArgb = appCustom)
+
+        // 1. 위젯 커스텀 색이 가장 먼저 (day/night 모두 같은 색)
+        val both = UsageState(widgetCustomColors = mapOf(7 to widgetCustom), widgetColors = mapOf(7 to ThemeColor.PINK))
+        assertEquals(AccentColor(widgetCustom, widgetCustom), both.widgetAccent(7, settings))
+        assertTrue(both.widgetAccent(7, settings).isCustom)
+
+        // 2. 위젯 커스텀 색이 없으면 v1.4.0의 위젯 색
+        val legacy = UsageState(widgetColors = mapOf(7 to ThemeColor.PINK))
+        assertEquals(ThemeColor.PINK.toAccent(), legacy.widgetAccent(7, settings))
+
+        // 3. 위젯 색도 없으면 앱 커스텀 색
+        assertEquals(AccentColor(appCustom, appCustom), UsageState().widgetAccent(7, settings))
+
+        // 4. 앱 커스텀 색도 없으면 앱 테마 색
+        val plain = AppSettings(themeColor = ThemeColor.SLATE)
+        assertEquals(ThemeColor.SLATE.toAccent(), UsageState().widgetAccent(7, plain))
+        // 위젯 번호를 모르는 미리보기는 앱 색을 따른다
+        assertEquals(ThemeColor.SLATE.toAccent(), UsageState(widgetCustomColors = mapOf(7 to widgetCustom)).widgetAccent(null, plain))
+    }
+
+    @Test
+    fun `앱 화면 색은 앱 커스텀 색, 없으면 테마 색이다`() {
+        val custom = 0xFF123456.toInt()
+        assertEquals(AccentColor(custom, custom), AppSettings(customColorArgb = custom).appAccent())
+        assertEquals(ThemeColor.BLUE.toAccent(), AppSettings().appAccent())
+    }
+
+    @Test
+    fun `위젯 커스텀 색도 저장했다 읽어도 그대로이고 예전 저장 형식에는 없다`() {
+        val old = """{"status":"OK","lines":[],"selectedEntrId":"E1"}"""
+        assertTrue(UsageStateJson.decode(old).widgetCustomColors.isEmpty())
+
+        val state = UsageState(widgetCustomColors = mapOf(7 to 0xFFFF0000.toInt(), 8 to 0xFFFFFFFF.toInt()))
+        assertEquals(state, UsageStateJson.decode(UsageStateJson.encode(state)))
+    }
+
+    @Test
     fun `팔레트는 12색이고 이름과 색이 겹치지 않는다`() {
         assertEquals(12, ThemeColor.entries.size)
         // 설정·위젯 설정에서 이름으로 읽어 주므로 이름이 겹치면 어느 색인지 알 수 없다

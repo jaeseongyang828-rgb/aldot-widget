@@ -72,7 +72,9 @@ import io.github.guest01.aldotwidget.data.sampleSnapshot
 import io.github.guest01.aldotwidget.data.snapshotForWidget
 import io.github.guest01.aldotwidget.data.widgetLineInfo
 import io.github.guest01.aldotwidget.data.widgetPhone
-import io.github.guest01.aldotwidget.data.widgetColor
+import io.github.guest01.aldotwidget.data.widgetAccent
+import io.github.guest01.aldotwidget.data.appAccent
+import io.github.guest01.aldotwidget.data.toAccent
 import io.github.guest01.aldotwidget.data.widgetOpacity
 import java.time.Instant
 import java.time.ZoneId
@@ -110,8 +112,8 @@ class UsageWidget : GlanceAppWidget() {
         provideContent {
             val state by container.usageStore.state.collectAsState(initial = null)
             val settings by container.settingsStore.settings.collectAsState(initial = initialSettings)
-            // 이 위젯에 고른 색이 있으면 그것, 없으면 앱 테마 색 (v1.4.0)
-            val accent = state?.widgetColor(appWidgetId, settings.themeColor) ?: settings.themeColor
+            // 이 위젯의 커스텀 색 → 위젯 테마 색 → 앱 커스텀 색 → 앱 테마 색 (v1.4.1)
+            val accent = state?.widgetAccent(appWidgetId, settings) ?: settings.appAccent()
             // 이 위젯의 배경 불투명도 (v1.4.0). 기본 100% = 완전 불투명
             val opacity = state?.widgetOpacity(appWidgetId) ?: DEFAULT_WIDGET_OPACITY
             CompositionLocalProvider(
@@ -149,8 +151,8 @@ private object WidgetColors {
     val error = ColorProvider(day = Color(0xFFB42318), night = Color(0xFFFF8A80))
 }
 
-/** 사용자가 고른 테마 색(설정). 위젯 전체에 내려보낸다. */
-private val LocalAccent = staticCompositionLocalOf { accentOf(ThemeColor.DEFAULT) }
+/** 사용자가 고른 색(설정). 위젯 전체에 내려보낸다. */
+private val LocalAccent = staticCompositionLocalOf { accentOf(ThemeColor.DEFAULT.toAccent()) }
 
 /**
  * 위젯 카드 바탕색. 위젯마다 지정한 배경 불투명도(v1.4.0)에 따라 알파만 바꾼다.
@@ -158,7 +160,12 @@ private val LocalAccent = staticCompositionLocalOf { accentOf(ThemeColor.DEFAULT
  */
 private val LocalCardColor = staticCompositionLocalOf { WidgetColors.card }
 
-private fun accentOf(color: ThemeColor) = ColorProvider(day = Color(color.day), night = Color(color.night))
+/**
+ * 고른 색 → 위젯 색. 커스텀 색은 day/night가 같아서 폰이 다크 모드여도 사용자가 고른 그 색으로 그린다
+ * (흰색 #FFFFFFFF, 검정 #FF181B20도 그대로).
+ */
+private fun accentOf(accent: io.github.guest01.aldotwidget.data.AccentColor) =
+    ColorProvider(day = Color(accent.day), night = Color(accent.night))
 
 /** 카드 바탕색에 불투명도(0..100)를 적용한 색. 100%면 WidgetColors.card와 같다 */
 private fun cardColor(percent: Int): androidx.glance.unit.ColorProvider {

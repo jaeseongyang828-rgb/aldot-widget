@@ -30,8 +30,10 @@ data class AppColors(
     val segment: Color,
     /** 선택된 칸 바탕 (분할 버튼) */
     val raised: Color,
-    /** 버튼 바탕. 흰 글자가 올라간다 */
+    /** 버튼 바탕. 그 위 글자는 [onButton] */
     val button: Color,
+    /** 버튼 바탕 위 글자·아이콘. 밝은 색을 고르면 검정, 어두운 색을 고르면 흰색 (v1.4.1) */
+    val onButton: Color,
     /** 강조 글자·막대·아이콘. 다크 모드에서는 어두운 바탕에서 읽히는 밝은 파랑 */
     val accent: Color,
     val warn: Color,
@@ -51,6 +53,7 @@ val LightAppColors = AppColors(
     segment = Color(0xFFF2F4F6),
     raised = Color(0xFFFFFFFF),
     button = Color(0xFF1B64DA),
+    onButton = Color(0xFFFFFFFF),
     accent = Color(0xFF1B64DA),
     warn = Color(0xFFB42318),
     warnBg = Color(0xFFFEF3F2),
@@ -69,6 +72,7 @@ val DarkAppColors = AppColors(
     segment = Color(0xFF1B1F26),
     raised = Color(0xFF262B34),
     button = Color(0xFF1B64DA),
+    onButton = Color(0xFFFFFFFF),
     accent = Color(0xFF7FB0FF),
     warn = Color(0xFFFF8A80),
     warnBg = Color(0xFF2C1B1B),

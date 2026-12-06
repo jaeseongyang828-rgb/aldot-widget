@@ -67,8 +67,12 @@ import io.github.guest01.aldotwidget.AldotApp
 import io.github.guest01.aldotwidget.AppContainer
 import io.github.guest01.aldotwidget.MainActivity
 import io.github.guest01.aldotwidget.R
+import io.github.guest01.aldotwidget.data.AccentColor
 import io.github.guest01.aldotwidget.data.DEFAULT_WIDGET_OPACITY
 import io.github.guest01.aldotwidget.data.ThemeColor
+import io.github.guest01.aldotwidget.data.appAccent
+import io.github.guest01.aldotwidget.data.colorLabel
+import io.github.guest01.aldotwidget.data.toAccent
 import io.github.guest01.aldotwidget.data.UsageLine
 import io.github.guest01.aldotwidget.data.UsageState
 import io.github.guest01.aldotwidget.data.WIDGET_OPACITY_RANGE
@@ -132,7 +136,8 @@ class WidgetConfigActivity : ComponentActivity() {
         setContent {
             val settings by container.settingsStore.settings.collectAsStateWithLifecycle(initialValue = null)
             val appThemeColor = settings?.themeColor ?: ThemeColor.DEFAULT
-            AldotWidgetTheme(themeColor = appThemeColor) {
+            // 위젯 설정 화면 자체도 앱에서 고른 색(커스텀 색 포함)으로 그린다 (v1.4.1)
+            AldotWidgetTheme(themeColor = appThemeColor, customColorArgb = settings?.customColorArgb) {
                 val state by container.usageStore.state.collectAsStateWithLifecycle(initialValue = null)
                 val scope = rememberCoroutineScope()
                 val save: (ConfigSelection) -> Unit = { selection ->
@@ -155,7 +160,8 @@ class WidgetConfigActivity : ComponentActivity() {
                     state = state,
                     appWidgetId = appWidgetId,
                     isNewWidget = isNewWidget,
-                    appThemeColor = appThemeColor,
+                    appAccent = settings?.appAccent() ?: appThemeColor.toAccent(),
+                    appColorLabel = colorLabel(settings?.customColorArgb, appThemeColor.label),
                     onSave = save,
                     onOpenApp = openApp,
                 )
@@ -191,9 +197,22 @@ class WidgetConfigActivity : ComponentActivity() {
             // 체크한 회선이 있으면 그 회선들만 빨리 받는다. 표시 회선의 값이 아직 없으면 그것도 함께
             missingTargets = if (!needsRefresh) null
             else (targets + listOfNotNull(normalized.takeIf { shownMissing })).toSet().takeIf { it.isNotEmpty() }
-            // 막대 색과 배경 불투명도 (v1.4.0). 기본값(색 = 앱 테마 따라가기, 100%)이면 저장하지 않는다
+            // 막대 색과 배경 불투명도 (v1.4.0, v1.4.1). 기본값(색 = 앱 테마 따라가기, 100%)이면 저장하지 않는다
             val widgetColors = state.widgetColors.toMutableMap()
-            if (selection.color == null) widgetColors.remove(appWidgetId) else widgetColors[appWidgetId] = selection.color
+            val widgetCustomColors = state.widgetCustomColors.toMutableMap()
+            when {
+                // 무지개 슬라이더로 고른 색. 옛 테마 색보다 먼저 쓰이므로 옛 값은 지운다
+                selection.customColor != null -> {
+                    widgetCustomColors[appWidgetId] = selection.customColor
+                    widgetColors.remove(appWidgetId)
+                }
+                // 이번에 "앱 테마 따라가기"를 골랐으면 위젯에 남은 옛 색도 지운다
+                selection.colorTouched -> {
+                    widgetCustomColors.remove(appWidgetId)
+                    widgetColors.remove(appWidgetId)
+                }
+                // 색을 건드리지 않았으면 v1.4.0에서 저장한 위젯 색을 그대로 둔다
+            }
             val widgetOpacities = state.widgetOpacities.toMutableMap()
             if (selection.opacity >= DEFAULT_WIDGET_OPACITY) widgetOpacities.remove(appWidgetId)
             else widgetOpacities[appWidgetId] = selection.opacity.coerceIn(WIDGET_OPACITY_RANGE)
@@ -201,6 +220,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 widgetLines = widgetLines,
                 widgetRefreshLines = widgetRefreshLines,
                 widgetColors = widgetColors,
+                widgetCustomColors = widgetCustomColors,
                 widgetOpacities = widgetOpacities,
             )
         }
@@ -219,13 +239,15 @@ class WidgetConfigActivity : ComponentActivity() {
 }
 
 /**
- * 위젯 설정 화면에서 고른 값들 (v1.4.0). "저장"을 누를 때 한꺼번에 넘긴다.
- * [color]가 null이면 앱 테마 색을 따라가고, [opacity]가 100이면 완전 불투명(기본값)이다.
+ * 위젯 설정 화면에서 고른 값들 (v1.4.0, v1.4.1). "저장"을 누를 때 한꺼번에 넘긴다.
+ * [customColor]가 null이면 앱 테마 색을 따라가고, [opacity]가 100이면 완전 불투명(기본값)이다.
+ * [colorTouched]는 이번에 색을 건드렸는지다: 건드리지 않았으면 v1.4.0에서 저장한 위젯 색을 그대로 둔다.
  */
 private data class ConfigSelection(
     val entrId: String?,
     val refreshKeys: List<String>,
-    val color: ThemeColor?,
+    val customColor: Int?,
+    val colorTouched: Boolean,
     val opacity: Int,
 )
 
@@ -241,7 +263,8 @@ private fun WidgetConfigScreen(
     state: UsageState?,
     appWidgetId: Int,
     isNewWidget: Boolean,
-    appThemeColor: ThemeColor,
+    appAccent: AccentColor,
+    appColorLabel: String,
     onSave: (ConfigSelection) -> Unit,
     onOpenApp: (ConfigSelection) -> Unit,
 ) {
@@ -250,8 +273,12 @@ private fun WidgetConfigScreen(
     var chosen by rememberSaveable { mutableStateOf<String?>(null) }
     // `↻` 때 함께 새로고침할 회선들 (v1.3.0)
     var refreshKeys by rememberSaveable { mutableStateOf(emptyList<String>()) }
-    // 이 위젯의 막대 색과 배경 불투명도 (v1.4.0). 색 null = 앱 테마 따라가기
-    var chosenColor by rememberSaveable { mutableStateOf<ThemeColor?>(null) }
+    // 이 위젯의 막대 색과 배경 불투명도 (v1.4.0, v1.4.1). customColor null = 앱 테마 따라가기
+    var customColor by rememberSaveable { mutableStateOf<Int?>(null) }
+    // 색을 이번에 건드렸는지. 건드리지 않았으면 v1.4.0의 위젯 색을 지우지 않는다
+    var colorTouched by rememberSaveable { mutableStateOf(false) }
+    // v1.4.0에서 이 위젯에 저장한 옛 팔레트 색 (있으면 지금 그 색으로 보이고 있다)
+    var legacyColor by rememberSaveable { mutableStateOf<ThemeColor?>(null) }
     var opacity by rememberSaveable { mutableStateOf(DEFAULT_WIDGET_OPACITY) }
     var initialized by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
@@ -264,13 +291,14 @@ private fun WidgetConfigScreen(
                 // 계정에서 사라진 회선은 체크 목록에도 남기지 않는다
                 .filter { key -> state.lines.any { normalizeLineKey(it.entrId) == key } }
             refreshKeys = saved.takeIf { it.isNotEmpty() } ?: listOfNotNull(normalizeLineKey(chosen))
-            chosenColor = state.widgetColors[appWidgetId]
+            customColor = state.widgetCustomColors[appWidgetId]
+            legacyColor = state.widgetColors[appWidgetId]
             opacity = state.widgetOpacity(appWidgetId)
             initialized = true
         }
     }
     // 저장할 때 한꺼번에 넘길 값
-    val selection = ConfigSelection(chosen, refreshKeys, chosenColor, opacity)
+    val selection = ConfigSelection(chosen, refreshKeys, customColor, colorTouched, opacity)
     val lines = state?.let { pinnableLines(it) }.orEmpty()
 
     Surface(color = colors.bg, modifier = Modifier.fillMaxSize()) {
@@ -318,12 +346,16 @@ private fun WidgetConfigScreen(
                             }
                         }
                     }
-                    // 막대 색과 배경 불투명도 (v1.4.0). 회선·로그인과 상관없는 모양 설정이라 늘 보여 준다
+                    // 막대 색과 배경 불투명도 (v1.4.0, v1.4.1). 회선·로그인과 상관없는 모양 설정이라 늘 보여 준다
                     if (state != null) {
                         Appearance(
-                            appThemeColor = appThemeColor,
-                            color = chosenColor,
-                            onColor = { chosenColor = it },
+                            appAccent = appAccent,
+                            appColorLabel = appColorLabel,
+                            customColor = customColor,
+                            legacyColor = legacyColor,
+                            onColor = { argb -> customColor = argb; colorTouched = true },
+                            // "앱 테마 따라가기"를 고르면 v1.4.0의 위젯 색도 함께 지운다
+                            onFollowApp = { customColor = null; legacyColor = null; colorTouched = true },
                             opacity = opacity,
                             onOpacity = { opacity = it },
                         )
@@ -524,31 +556,40 @@ private fun SectionLabel(text: String) {
 }
 
 /**
- * 막대 색과 배경 불투명도 (v1.4.0).
+ * 막대 색과 배경 불투명도 (v1.4.0, v1.4.1).
  *
  * 회선과 상관없이 그 위젯의 모양만 바꾸는 설정이라, 회선을 고르지 않은 위젯(앱 회선 따라가기)에서도 보여 준다.
- * - 막대 색: "앱 테마 색 따라가기"(기본) 또는 12색 중 하나
+ * - 막대 색: "앱 테마 색 따라가기"(기본) 또는 빨·주·노·초·파·남·보·흰·검정 + 무지개 슬라이더
  * - 배경 불투명도: 슬라이더와 숫자 직접 입력, 0%(완전 투명)~100%(불투명)
  */
 @Composable
 private fun Appearance(
-    appThemeColor: ThemeColor,
-    color: ThemeColor?,
-    onColor: (ThemeColor?) -> Unit,
+    appAccent: AccentColor,
+    appColorLabel: String,
+    customColor: Int?,
+    legacyColor: ThemeColor?,
+    onColor: (Int) -> Unit,
+    onFollowApp: () -> Unit,
     opacity: Int,
     onOpacity: (Int) -> Unit,
 ) {
     val colors = AldotTheme.colors
     Column(Modifier.fillMaxWidth().padding(top = 16.dp)) {
         SectionLabel("막대 색")
-        FollowThemeOption(selected = color == null, appThemeColor = appThemeColor, onClick = { onColor(null) })
+        // v1.4.0에서 고른 위젯 색이 남아 있으면 아직 앱 색을 따라가는 중이 아니다
+        FollowThemeOption(selected = customColor == null && legacyColor == null, appAccent = appAccent, onClick = onFollowApp)
         ThemeColorPicker(
-            selected = color,
-            onSelect = { onColor(it) },
+            selectedArgb = customColor,
+            onSelect = onColor,
             modifier = Modifier.padding(start = 4.dp, top = 4.dp),
         )
         Text(
-            if (color == null) "앱 테마 색(${appThemeColor.label})을 따라가요" else "${color.label}으로 보여 줘요",
+            when {
+                customColor != null -> "${colorLabel(customColor, "")}으로 보여 줘요"
+                // v1.4.0에서 이 위젯에 고른 색이 남아 있을 때. 색을 누르면 새 색으로 바뀐다
+                legacyColor != null -> "이전 버전에서 고른 ${legacyColor.label}으로 보여 주고 있어요. 색을 누르면 바뀌어요"
+                else -> "앱 테마 색($appColorLabel)을 따라가요"
+            },
             fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
             modifier = Modifier.padding(start = 4.dp, top = 2.dp),
         )
@@ -559,7 +600,7 @@ private fun Appearance(
             fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
         )
-        OpacityPreview(color = color, appThemeColor = appThemeColor, opacity = opacity)
+        OpacityPreview(customColor = customColor, legacyColor = legacyColor, appAccent = appAccent, opacity = opacity)
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Slider(
                 value = opacity.toFloat(),
@@ -575,9 +616,9 @@ private fun Appearance(
 
 /** "앱 테마 색 따라가기" 줄. 회선의 "앱에서 고른 회선 따라가기"와 같은 모양으로 둔다 */
 @Composable
-private fun FollowThemeOption(selected: Boolean, appThemeColor: ThemeColor, onClick: () -> Unit) {
+private fun FollowThemeOption(selected: Boolean, appAccent: AccentColor, onClick: () -> Unit) {
     val colors = AldotTheme.colors
-    val swatch = Color(if (colors.isDark) appThemeColor.night else appThemeColor.day)
+    val swatch = Color(if (colors.isDark) appAccent.night else appAccent.day)
     Row(
         Modifier
             .fillMaxWidth()
@@ -616,10 +657,14 @@ private fun FollowThemeOption(selected: Boolean, appThemeColor: ThemeColor, onCl
  * 카드 바탕을 같은 불투명도로 덮어, 낮출수록 뒤의 회색 띠가 비치는 것을 바로 알 수 있게 한다.
  */
 @Composable
-private fun OpacityPreview(color: ThemeColor?, appThemeColor: ThemeColor, opacity: Int) {
+private fun OpacityPreview(customColor: Int?, legacyColor: ThemeColor?, appAccent: AccentColor, opacity: Int) {
     val colors = AldotTheme.colors
-    val theme = color ?: appThemeColor
-    val accent = Color(if (colors.isDark) theme.night else theme.day)
+    // 미리보기 막대는 지금 고른 색(또는 앱 색)을 그대로 보여 준다
+    val accent = when {
+        customColor != null -> Color(customColor)
+        legacyColor != null -> Color(if (colors.isDark) legacyColor.night else legacyColor.day)
+        else -> Color(if (colors.isDark) appAccent.night else appAccent.day)
+    }
     Box(
         Modifier
             .fillMaxWidth()

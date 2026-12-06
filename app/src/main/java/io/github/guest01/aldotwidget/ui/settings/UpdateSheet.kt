@@ -249,7 +249,7 @@ internal fun InstallingPart(amount: String) {
             Modifier.size(40.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value }.clip(CircleShape).background(colors.button),
             contentAlignment = Alignment.Center,
         ) {
-            DrawnCheck(draw.value, Color.White, Modifier.size(22.dp), strokeWidth = 2.8.dp)
+            DrawnCheck(draw.value, colors.onButton, Modifier.size(22.dp), strokeWidth = 2.8.dp)
         }
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text("다 받았어요. 설치하는 중", fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = colors.text)
@@ -343,7 +343,7 @@ private fun GuideSwitch() {
         val center = Offset(13.dp.toPx() + 18.dp.toPx() * on, size.height / 2)
         val alpha = rippleAlpha(ripple)
         if (alpha > 0f) drawCircle(colors.button.copy(alpha = alpha), radius = 22.dp.toPx() * (0.3f + 0.7f * ripple), center = center)
-        drawCircle(Color.White, radius = 10.dp.toPx(), center = center)
+        drawCircle(colors.onButton, radius = 10.dp.toPx(), center = center)
     }
 }
 
@@ -369,7 +369,7 @@ internal fun BlockSteps() {
             // 꺼질 때도 같은 색에서 투명도만 낮춘다. Color.Transparent(투명한 검정)로 가면 중간에 검게 깜박인다
             val rowBg by animateColorAsState(if (on) colors.stage else colors.stage.copy(alpha = 0f), tween(180), label = "stepBg")
             val numBg by animateColorAsState(if (on) colors.button else colors.line, tween(180), label = "stepNum")
-            val numInk by animateColorAsState(if (on) Color.White else colors.sub, tween(180), label = "stepInk")
+            val numInk by animateColorAsState(if (on) colors.onButton else colors.sub, tween(180), label = "stepInk")
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(rowBg).padding(8.dp)) {
                 Box(
                     Modifier.padding(top = 1.dp).size(20.dp).clip(CircleShape).background(numBg),

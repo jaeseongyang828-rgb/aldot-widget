@@ -32,6 +32,20 @@ class SettingsParsingTest {
     }
 
     @Test
+    fun `무지개 색은 ARGB로 저장하고, 없으면 null이다`() {
+        // v1.4.0까지 저장된 설정에는 키가 없다
+        assertEquals(null, appSettingsFrom(emptyPreferences()).customColorArgb)
+        assertEquals(null, appSettingsFrom(mutablePreferencesOf(SettingsKeys.THEME_COLOR to "BLUE")).customColorArgb)
+
+        val argb = 0xFFFF8800.toInt()
+        assertEquals(argb, appSettingsFrom(mutablePreferencesOf(SettingsKeys.CUSTOM_COLOR to argb)).customColorArgb)
+        // 흰색도 그대로 (0으로 읽히거나 사라지지 않아야 한다)
+        assertEquals(0xFFFFFFFF.toInt(), appSettingsFrom(mutablePreferencesOf(SettingsKeys.CUSTOM_COLOR to 0xFFFFFFFF.toInt())).customColorArgb)
+        // 옛 테마 색은 커스텀 색이 없을 때의 기본값으로 남는다
+        assertEquals(ThemeColor.ORANGE, appSettingsFrom(mutablePreferencesOf(SettingsKeys.THEME_COLOR to "ORANGE", SettingsKeys.CUSTOM_COLOR to argb)).themeColor)
+    }
+
+    @Test
     fun `12색은 모두 저장한 이름 그대로 읽힌다`() {
         // v1.4.0에서 4색에서 12색으로 늘어난 색들도 이름으로 저장된다
         for (color in ThemeColor.entries) {

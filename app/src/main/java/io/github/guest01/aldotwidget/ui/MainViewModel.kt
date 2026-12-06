@@ -24,6 +24,8 @@ import io.github.guest01.aldotwidget.data.UsageSync
 import io.github.guest01.aldotwidget.data.WidgetLineOpen
 import io.github.guest01.aldotwidget.update.UpdateManager
 import io.github.guest01.aldotwidget.work.RefreshScheduler
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -121,6 +123,23 @@ class MainViewModel(
     fun setThemeColor(color: ThemeColor) {
         viewModelScope.launch {
             settingsStore.setThemeColor(color)
+            sync.redrawWidgets()
+        }
+    }
+
+    /** 슬라이더를 끄는 동안 쌓이는 위젯 다시 그리기를 마지막 한 번으로 모으는 작업 (v1.4.1) */
+    private var customColorRedraw: Job? = null
+
+    /**
+     * 무지개 슬라이더·빠른 버튼으로 고른 색을 저장한다 (v1.4.1).
+     * 슬라이더는 1%마다 값을 보내므로 저장은 바로바로 하고, 위젯 다시 그리기는 잠깐 모아 두었다가
+     * 손을 뗀 뒤 한 번만 한다 (끄는 동안 위젯을 쉬지 않고 다시 그리면 느려진다).
+     */
+    fun setCustomColor(argb: Int) {
+        viewModelScope.launch { settingsStore.setCustomColorArgb(argb) }
+        customColorRedraw?.cancel()
+        customColorRedraw = viewModelScope.launch {
+            delay(300)
             sync.redrawWidgets()
         }
     }

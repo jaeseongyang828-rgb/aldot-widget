@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -64,7 +65,13 @@ data class AppSettings(
     val refreshInterval: RefreshInterval = RefreshInterval.DEFAULT,
     /** 첫 로그인 뒤 단계별 안내(알림·배터리·위젯)를 끝냈는지. 한 번만 보여 준다. */
     val onboardingCompleted: Boolean = false,
+    /** 옛 팔레트 색. 커스텀 색이 없을 때의 기본값으로 남겨 둔다 (JSON·저장 이름 호환) */
     val themeColor: ThemeColor = ThemeColor.DEFAULT,
+    /**
+     * 사용자가 무지개 슬라이더·빠른 버튼으로 고른 색 (v1.4.1). null이면 [themeColor]를 쓴다.
+     * 위젯과 앱 화면 모두 day/night 구분 없이 이 색 하나를 그린다 (WidgetStyle.appAccent).
+     */
+    val customColorArgb: Int? = null,
 )
 
 /**
@@ -79,12 +86,14 @@ internal fun appSettingsFrom(prefs: Preferences) = AppSettings(
     themeColor = prefs[SettingsKeys.THEME_COLOR]
         ?.let { name -> ThemeColor.entries.firstOrNull { it.name == name } }
         ?: ThemeColor.DEFAULT,
+    customColorArgb = prefs[SettingsKeys.CUSTOM_COLOR],
 )
 
 internal object SettingsKeys {
     val INTERVAL = stringPreferencesKey("refresh_interval")
     val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     val THEME_COLOR = stringPreferencesKey("theme_color")
+    val CUSTOM_COLOR = intPreferencesKey("custom_color_argb")
     val DEMO_MODE = booleanPreferencesKey("demo_mode")
     val SESSION_EXTENDED_AT = longPreferencesKey("session_extended_at")
 }
@@ -117,6 +126,13 @@ class SettingsStore(context: Context) : SyncSettings {
 
     suspend fun setThemeColor(color: ThemeColor) {
         dataStore.edit { it[SettingsKeys.THEME_COLOR] = color.name }
+    }
+
+    /** 무지개 슬라이더로 고른 색을 저장한다. null이면 옛 테마 색([ThemeColor])으로 돌아간다 */
+    suspend fun setCustomColorArgb(argb: Int?) {
+        dataStore.edit { prefs ->
+            if (argb == null) prefs.remove(SettingsKeys.CUSTOM_COLOR) else prefs[SettingsKeys.CUSTOM_COLOR] = argb
+        }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean = true) {

@@ -72,7 +72,7 @@ internal fun WideButton(
             Text(
                 label, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
                 color = when {
-                    primary -> Color.White
+                    primary -> colors.onButton
                     enabled -> colors.accent
                     else -> colors.accent.copy(alpha = 0.45f)
                 },

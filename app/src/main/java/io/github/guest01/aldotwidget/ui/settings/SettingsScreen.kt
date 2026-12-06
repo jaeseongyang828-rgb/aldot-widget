@@ -95,6 +95,7 @@ import io.github.guest01.aldotwidget.ui.main.LineOption
 import io.github.guest01.aldotwidget.ui.main.MaxContentWidth
 import io.github.guest01.aldotwidget.ui.theme.AldotTheme
 import io.github.guest01.aldotwidget.ui.theme.ThemeColorPicker
+import io.github.guest01.aldotwidget.data.colorLabel
 import io.github.guest01.aldotwidget.update.CheckState
 import io.github.guest01.aldotwidget.update.UpdateManager
 import io.github.guest01.aldotwidget.update.UpdateText
@@ -112,7 +113,9 @@ fun SettingsScreen(
     refreshInterval: RefreshInterval,
     onRefreshIntervalChange: (RefreshInterval) -> Unit,
     themeColor: ThemeColor,
-    onThemeColorChange: (ThemeColor) -> Unit,
+    /** 무지개 슬라이더·빠른 버튼으로 고른 색. null이면 [themeColor]를 쓴다 (v1.4.1) */
+    customColorArgb: Int?,
+    onColorChange: (Int) -> Unit,
     batteryOn: Boolean,
     onFixBattery: () -> Unit,
     notificationsOn: Boolean,
@@ -201,14 +204,14 @@ fun SettingsScreen(
                 SectionTitle("꾸미기", modifier = Modifier.padding(top = 20.dp))
                 ActionRow(R.drawable.ic_palette, "테마 색") {
                     Text(
-                        themeColor.label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
-                        color = colors.sub,
+                        colorLabel(customColorArgb, themeColor.label), fontSize = 14.sp, lineHeight = 20.sp,
+                        fontWeight = FontWeight.Bold, color = colors.sub,
                     )
                 }
-                // 12색(v1.4.0)이라 한 줄에 다 들어가지 않아 이름 줄 아래에 두 줄로 놓는다
+                // 빨·주·노·초·파·남·보와 흰·검정, 그 아래 무지개 슬라이더 (v1.4.1)
                 ThemeColorPicker(
-                    selected = themeColor,
-                    onSelect = onThemeColorChange,
+                    selectedArgb = customColorArgb,
+                    onSelect = onColorChange,
                     modifier = Modifier.padding(start = 44.dp, top = 2.dp, bottom = 4.dp),
                 )
 
@@ -398,7 +401,7 @@ private fun PillButton(label: String, filled: Boolean, onClick: () -> Unit, busy
         Box(Modifier.heightIn(min = 36.dp).padding(horizontal = if (filled) 16.dp else 14.dp), contentAlignment = Alignment.Center) {
             Text(
                 label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
-                color = if (filled) Color.White else colors.accent,
+                color = if (filled) colors.onButton else colors.accent,
                 modifier = Modifier.alpha(if (busy) 0f else 1f),
             )
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = colors.accent, strokeWidth = 2.5.dp)

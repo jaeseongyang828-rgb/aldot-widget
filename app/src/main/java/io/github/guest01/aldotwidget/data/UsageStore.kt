@@ -65,6 +65,11 @@ data class UsageState(
      */
     val widgetColors: Map<Int, ThemeColor> = emptyMap(),
     /**
+     * 위젯(appWidgetId)마다 무지개 슬라이더로 고른 색 ARGB (v1.4.1).
+     * 값이 있으면 [widgetColors]보다 먼저 쓰고 day/night 모두 이 색을 그린다 (WidgetStyle.widgetAccent)
+     */
+    val widgetCustomColors: Map<Int, Int> = emptyMap(),
+    /**
      * 위젯(appWidgetId)마다 지정한 배경 불투명도 0..100 (v1.4.0). 기본값 100 = 완전 불투명.
      * 값이 없으면 100으로 본다 (WidgetStyle.widgetOpacity)
      */

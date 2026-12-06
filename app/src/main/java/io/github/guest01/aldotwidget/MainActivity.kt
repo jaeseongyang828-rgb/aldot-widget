@@ -164,7 +164,10 @@ private fun AldotRoot(
     BackHandler(enabled = needLogin && welcomeDone && settings?.onboardingCompleted == false) { welcomeDone = false }
 
     // 테마 색은 설정에 저장돼 있어서, 고르는 즉시 앱 전체가 다시 그려진다
-    AldotWidgetTheme(themeColor = settings?.themeColor ?: ThemeColor.DEFAULT) {
+    AldotWidgetTheme(
+        themeColor = settings?.themeColor ?: ThemeColor.DEFAULT,
+        customColorArgb = settings?.customColorArgb,
+    ) {
         // Scaffold가 상태 표시줄·내비게이션 바 높이를 innerPadding으로 알려 준다 (edge-to-edge 대응)
         Scaffold(Modifier.fillMaxSize()) { innerPadding ->
             val modifier = Modifier.padding(innerPadding)
@@ -190,7 +193,8 @@ private fun AldotRoot(
                     current == null -> LoadingScreen(modifier)
                     !current.onboardingCompleted -> OnboardingScreen(
                         themeColor = current.themeColor,
-                        onThemeColorChange = viewModel::setThemeColor,
+                        customColorArgb = current.customColorArgb,
+                        onColorChange = viewModel::setCustomColor,
                         refreshInterval = current.refreshInterval,
                         onFinished = viewModel::completeOnboarding,
                         modifier = modifier,
@@ -199,7 +203,8 @@ private fun AldotRoot(
                         refreshInterval = current.refreshInterval,
                         onRefreshIntervalChange = viewModel::setRefreshInterval,
                         themeColor = current.themeColor,
-                        onThemeColorChange = viewModel::setThemeColor,
+                        customColorArgb = current.customColorArgb,
+                        onColorChange = viewModel::setCustomColor,
                         batteryOn = ignoringBatteryOptimizations,
                         onFixBattery = { batteryLauncher.launch(batteryExemptionIntent(context)) },
                         notificationsOn = notificationsOn,

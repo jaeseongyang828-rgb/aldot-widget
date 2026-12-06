@@ -85,6 +85,7 @@ import io.github.guest01.aldotwidget.ui.main.MaxContentWidth
 import io.github.guest01.aldotwidget.ui.notificationSettingsIntent
 import io.github.guest01.aldotwidget.ui.theme.AldotTheme
 import io.github.guest01.aldotwidget.ui.theme.ThemeColorPicker
+import io.github.guest01.aldotwidget.data.colorLabel
 import io.github.guest01.aldotwidget.widget.CompactWidgetReceiver
 import io.github.guest01.aldotwidget.widget.SquareWidgetReceiver
 import io.github.guest01.aldotwidget.widget.TinyWidgetReceiver
@@ -130,7 +131,9 @@ internal enum class WidgetChoice(
 @Composable
 fun OnboardingScreen(
     themeColor: ThemeColor,
-    onThemeColorChange: (ThemeColor) -> Unit,
+    /** 무지개 슬라이더로 고른 색. null이면 [themeColor]를 쓴다 (v1.4.1) */
+    customColorArgb: Int?,
+    onColorChange: (Int) -> Unit,
     refreshInterval: RefreshInterval,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -155,7 +158,8 @@ fun OnboardingScreen(
             position = position(),
             onBack = back,
             themeColor = themeColor,
-            onThemeColorChange = onThemeColorChange,
+            customColorArgb = customColorArgb,
+            onColorChange = onColorChange,
             onRequested = { requestedWidget = it.name; next() },
             onSkip = next,
             modifier = modifier,
@@ -219,7 +223,7 @@ internal fun NotificationPreview() {
                     Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(colors.button),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(painterResource(R.drawable.ic_stat_usage), contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_stat_usage), contentDescription = null, tint = colors.onButton, modifier = Modifier.size(20.dp))
                 }
                 Column(Modifier.padding(start = 12.dp)) {
                     Text("${stringResource(R.string.app_name)} · 지금", fontSize = 12.sp, color = colors.muted)
@@ -370,7 +374,8 @@ private fun WidgetStep(
     position: StepPosition,
     onBack: (() -> Unit)?,
     themeColor: ThemeColor,
-    onThemeColorChange: (ThemeColor) -> Unit,
+    customColorArgb: Int?,
+    onColorChange: (Int) -> Unit,
     onRequested: (WidgetChoice) -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier,
@@ -403,12 +408,12 @@ private fun WidgetStep(
         }
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("색", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.padding(end = 10.dp))
-            Text(themeColor.label, fontSize = 13.sp, color = colors.sub)
+            Text(colorLabel(customColorArgb, themeColor.label), fontSize = 13.sp, color = colors.sub)
         }
-        // 12색(v1.4.0)이라 줄을 넘겨 두 줄(6개씩)로 놓는다
+        // 빨·주·노·초·파·남·보와 흰·검정, 그 아래 무지개 슬라이더 (v1.4.1)
         ThemeColorPicker(
-            selected = themeColor,
-            onSelect = onThemeColorChange,
+            selectedArgb = customColorArgb,
+            onSelect = onColorChange,
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
         )
     }
@@ -596,7 +601,7 @@ internal fun DoneHeader(refreshInterval: RefreshInterval) {
         Modifier.size(64.dp).graphicsLayer { scaleX = pop; scaleY = pop }.clip(CircleShape).background(colors.button),
         contentAlignment = Alignment.Center,
     ) {
-        DrawnCheck(seg(t, 0.2f, 0.55f), Color.White, Modifier.size(34.dp), strokeWidth = 3.2.dp)
+        DrawnCheck(seg(t, 0.2f, 0.55f), colors.onButton, Modifier.size(34.dp), strokeWidth = 3.2.dp)
     }
     Column(Modifier.graphicsLayer { alpha = text; translationY = 10.dp.toPx() * (1f - text) }) {
         Text(

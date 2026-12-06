@@ -35,6 +35,8 @@ abstract class LineAwareWidgetReceiver : GlanceAppWidgetReceiver() {
                         // 그 위젯에 고른 막대 색과 배경 불투명도도 같이 지운다 (v1.4.0)
                         widgetColors = state.widgetColors.filterKeys { it !in removed },
                         widgetOpacities = state.widgetOpacities.filterKeys { it !in removed },
+                        // 무지개 슬라이더로 고른 색도 함께 지운다 (v1.4.1)
+                        widgetCustomColors = state.widgetCustomColors.filterKeys { it !in removed },
                     )
                 }
             }.onFailure { Log.w(TAG, "widget line cleanup failed", it) }
