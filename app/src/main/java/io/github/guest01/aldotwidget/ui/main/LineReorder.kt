@@ -40,7 +40,7 @@ internal val LineRowGap = 4.dp
  *
  * 회선을 고르는 세 화면(홈의 회선 선택 시트, 설정의 '회선', 위젯 설정의 '이 계정의 회선')이 모두
  * 이 목록을 쓴다. 그래서 어느 화면에서 바꾼 순서든 같은 저장값([onReorder]로 entrId 목록을 넘긴다)을
- * 거쳐 세 화면과 위젯에 함께 반영된다.
+ * 거쳐 세 화면과 위젯에 함께 반영된다. 통신사 대표회선 줄에는 `대표` 배지가 붙는다 (v1.4.5).
  *
  * 끌고 있는 줄만 [graphicsLayer]로 손가락을 따라 움직이고, 반 칸 넘게 움직이면 목록 안에서 자리를
  * 바꾼다. 줄 높이는 화면에서 재어 쓴다(큰 글자 설정에서도 칸이 어긋나지 않게). 손을 떼면 그 순서를
@@ -50,6 +50,8 @@ internal val LineRowGap = 4.dp
  * @param selectedEntrId 지금 고른 회선. null이면 아무 줄도 고른 것으로 보이지 않는다(위젯 설정의 '따라가기')
  * @param onSelect 줄을 눌렀을 때. 순서를 바꾸는 끌기와는 겹치지 않는다
  * @param onReorder 순서가 바뀌었을 때(손을 뗐을 때·화면 읽기 동작) 새 entrId 순서
+ * @param primaryEntrId 통신사 대표회선의 entrId. 그 줄에 `대표` 배지를 붙인다 (v1.4.5).
+ *   서버가 준 목록에서 찾은 값을 넘겨서, 사용자가 끌어 순서를 바꿔도 배지는 같은 회선에 남는다
  * @param modifier 목록 전체에 붙일 것(스크롤·최대 높이 등). 목록은 이 위에 스스로 폭을 채운다
  */
 @Composable
@@ -59,6 +61,7 @@ internal fun ReorderableLineList(
     onSelect: (String) -> Unit,
     onReorder: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    primaryEntrId: String? = null,
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(LineRowGap),
 ) {
     // 화면에서 먼저 순서를 바꾸고, 손을 떼면 그 순서를 저장한다. 새 목록이 오면 그 목록의 순서로 다시 시작한다
@@ -98,6 +101,7 @@ internal fun ReorderableLineList(
                         line = line,
                         selected = line.entrId == selectedEntrId,
                         onClick = { onSelect(line.entrId) },
+                        isPrimary = line.entrId == primaryEntrId,
                         trailing = {
                             if (lines.size > 1) {
                                 DragHandle(

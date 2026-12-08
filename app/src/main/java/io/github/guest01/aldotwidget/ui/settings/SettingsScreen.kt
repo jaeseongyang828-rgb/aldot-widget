@@ -129,6 +129,8 @@ fun SettingsScreen(
     lines: List<UsageLine> = emptyList(),
     /** 마지막 조회에서 보고 있던 회선의 entrId */
     selectedEntrId: String? = null,
+    /** 통신사 대표회선의 entrId. 그 줄에 `대표` 배지를 붙인다 (v1.4.5) */
+    primaryEntrId: String? = null,
     onSelectLine: (String) -> Unit = {},
     /** 회선 줄의 손잡이(≡)를 끌어 바꾼 순서 (v1.4.3). 홈·위젯 설정과 같은 lineOrder에 저장한다 */
     onReorderLines: (List<String>) -> Unit = {},
@@ -189,6 +191,7 @@ fun SettingsScreen(
                         selectedEntrId = checked,
                         onSelectLine = onSelectLine,
                         onReorderLines = onReorderLines,
+                        primaryEntrId = primaryEntrId,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
@@ -279,6 +282,8 @@ fun SettingsScreen(
  * 홈의 회선 선택 시트·위젯 설정과 같은 드래그 손잡이 목록([ReorderableLineList])을 쓴다. 줄을 누르면
  * 그 회선으로 바꾸고(기존 동작), 오른쪽 손잡이(≡)를 끌면 [onReorderLines]로 바꾼 순서를 넘겨 같은 lineOrder에
  * 저장한다. 그래서 여기서 순서를 바꿔도 홈과 위젯 설정 목록이 함께 바뀐다.
+ *
+ * [primaryEntrId]는 통신사 대표회선의 entrId이다. 그 줄에 `대표` 배지가 붙는다 (v1.4.5).
  */
 @Composable
 internal fun SettingsLineSection(
@@ -287,6 +292,7 @@ internal fun SettingsLineSection(
     onSelectLine: (String) -> Unit,
     onReorderLines: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
+    primaryEntrId: String? = null,
 ) {
     val colors = AldotTheme.colors
     Column(modifier.fillMaxWidth()) {
@@ -302,6 +308,7 @@ internal fun SettingsLineSection(
             selectedEntrId = selectedEntrId,
             onSelect = onSelectLine,
             onReorder = onReorderLines,
+            primaryEntrId = primaryEntrId,
         )
     }
 }

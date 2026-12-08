@@ -60,6 +60,7 @@ internal fun lineSubtitle(line: UsageLine): String {
  * 고른 회선은 테마 색 바탕과 체크 표시로 알리고, 화면 읽기에는 "선택됨"으로 읽힌다.
  *
  * [trailing]은 줄 오른쪽 끝에 덧붙이는 것(회선 목록을 끌어 순서를 바꾸는 손잡이, v1.4.2)이다.
+ * [isPrimary]면 통신사 대표회선이라는 `대표` 배지를 요금제 이름 옆에 붙인다 (v1.4.5).
  */
 @Composable
 internal fun LineOption(
@@ -67,6 +68,7 @@ internal fun LineOption(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isPrimary: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = AldotTheme.colors
@@ -87,11 +89,18 @@ internal fun LineOption(
             Icon(painterResource(R.drawable.ic_phone), contentDescription = null, tint = colors.sub, modifier = Modifier.size(17.dp))
         }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-                lineTitle(line), fontSize = 15.sp, lineHeight = 20.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            // 요금제 이름이 길어도 `대표` 배지가 밀려나지 않도록 이름이 먼저 줄어든다 (배지 폭은 그대로)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    lineTitle(line), fontSize = 15.sp, lineHeight = 20.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isPrimary) {
+                    PrimaryBadge(Modifier.padding(start = 6.dp))
+                }
+            }
             if (subtitle.isNotEmpty()) {
                 Text(subtitle, fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -107,11 +116,36 @@ internal fun LineOption(
 }
 
 /**
+ * 통신사 대표회선 표시 (v1.4.5). 요금제 이름·번호 옆에 붙는 작은 알약 모양 `대표`.
+ *
+ * 고른 줄은 바탕이 옅은 테마 색([AldotTheme.colors.stage])이라 그 색을 반투명으로 겹쳐 두면
+ * 어떤 바탕에서도 읽힌다. 화면 읽기에는 "대표회선"으로 읽힌다.
+ */
+@Composable
+private fun PrimaryBadge(modifier: Modifier = Modifier) {
+    val colors = AldotTheme.colors
+    Text(
+        "대표",
+        fontSize = 10.sp,
+        lineHeight = 13.sp,
+        fontWeight = FontWeight.Bold,
+        color = colors.accent,
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(colors.accent.copy(alpha = 0.14f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .semantics { contentDescription = "대표회선" },
+    )
+}
+
+/**
  * 홈 화면에서 회선을 고르는 시트. 회선이 2개 이상일 때만 연다.
  * 고르면 바로 닫히고 그 회선의 사용량을 새로 가져온다.
  *
  * v1.4.2: 각 줄 오른쪽의 손잡이(`≡`)를 위아래로 끌어 회선 순서를 바꿀 수 있다. 끌어 놓은 순서는
  * [onReorder]로 저장되어 이 시트와 설정·위젯 설정 목록이 그 순서를 따른다 (목록은 [ReorderableLineList]).
+ *
+ * @param primaryEntrId 통신사 대표회선의 entrId. 그 줄에 `대표` 배지를 붙인다 (v1.4.5)
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,6 +155,7 @@ internal fun LinePickerSheet(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
     onReorder: (List<String>) -> Unit = {},
+    primaryEntrId: String? = null,
 ) {
     val colors = AldotTheme.colors
     // 저장된 선택이 목록에 없으면 첫 회선을 보고 있으므로 그것을 선택된 것으로 보여 준다
@@ -154,6 +189,7 @@ internal fun LinePickerSheet(
                     selectedEntrId = checked,
                     onSelect = onPick,
                     onReorder = onReorder,
+                    primaryEntrId = primaryEntrId,
                     modifier = Modifier
                         .padding(top = 12.dp)
                         .heightIn(max = 420.dp)

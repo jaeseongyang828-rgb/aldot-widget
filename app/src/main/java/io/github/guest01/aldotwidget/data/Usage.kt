@@ -79,13 +79,14 @@ data class UsageLine(
 fun LineDto.toUsageLine(): UsageLine? {
     val id = entrId?.takeIf { it.isNotBlank() } ?: return null
     val user = xuserId?.takeIf { it.isNotBlank() } ?: return null
+    val primaryFlags = listOf(repYn, repLineYn, rprsYn, rprsLineYn, rprsSvcYn, mainYn, mainLineYn, basEntrYn, repNoYn, rprsNoYn)
     return UsageLine(
         entrId = id,
         xuserId = user,
         phoneMasked = encnTlno,
         carrierName = mvnopPtnNm,
         planName = ppNm,
-        primary = repYn.isYesFlag() || repLineYn.isYesFlag(),
+        primary = primaryFlags.any { it.isYesFlag() },
     )
 }
 

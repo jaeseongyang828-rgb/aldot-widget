@@ -24,6 +24,7 @@ import io.github.guest01.aldotwidget.data.UsageSync
 import io.github.guest01.aldotwidget.data.WidgetLineOpen
 import io.github.guest01.aldotwidget.data.lineOrderOf
 import io.github.guest01.aldotwidget.data.linesInOrder
+import io.github.guest01.aldotwidget.data.primaryLine
 import io.github.guest01.aldotwidget.update.UpdateManager
 import io.github.guest01.aldotwidget.work.RefreshScheduler
 import kotlinx.coroutines.Job
@@ -51,6 +52,12 @@ sealed interface MainUiState {
         val lines: List<UsageLine> = emptyList(),
         /** 마지막으로 성공한 조회에서 보고 있던 회선의 entrId */
         val selectedEntrId: String? = null,
+        /**
+         * 이 계정의 대표회선 entrId (v1.4.5). 회선 목록에서 이 줄에 `대표` 배지를 보여 준다.
+         * 목록은 사용자가 끌어 정한 순서로 보이지만, 대표회선은 서버가 준 순서([lines]에 저장된 그대로)로
+         * 찾는다 (새로고침이 따라가는 회선과 같은 곳, UsageRepository.primaryLine)
+         */
+        val primaryEntrId: String? = null,
     ) : MainUiState
 
     data class Failed(val message: String) : MainUiState
@@ -72,6 +79,9 @@ internal fun toUiState(stored: UsageState, refreshing: Boolean, now: Long = Syst
             error = if (stored.status == SyncStatus.ERROR) stored.errorMessage else null,
             lastRequestedAt = stored.lastRequestedAt,
             lines = stored.linesInOrder(),
+            // 대표회선은 서버가 준 순서(stored.lines)에서 찾는다: 화면 목록은 끌어 바꾼 순서라
+            // 첫 줄이 대표회선과 다를 수 있다 (v1.4.5)
+            primaryEntrId = primaryLine(stored.lines)?.entrId,
             // 서버가 준 목록에 고른 회선이 아직 있으면 그것, 없으면 마지막 조회에 성공한 회선
             selectedEntrId = stored.activeLine?.entrId ?: stored.selectedEntrId,
         )

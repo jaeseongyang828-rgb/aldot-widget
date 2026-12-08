@@ -82,6 +82,7 @@ import io.github.guest01.aldotwidget.data.opacityAlpha
 import io.github.guest01.aldotwidget.data.orderedLines
 import io.github.guest01.aldotwidget.data.pinnableLines
 import io.github.guest01.aldotwidget.data.pinnedEntrId
+import io.github.guest01.aldotwidget.data.primaryLine
 import io.github.guest01.aldotwidget.data.reorderedLineOrder
 import io.github.guest01.aldotwidget.data.snapshotEntrId
 import io.github.guest01.aldotwidget.data.widgetOpacity
@@ -344,6 +345,8 @@ internal fun WidgetConfigScreen(
                             Options(
                                 lines = lines,
                                 allLineCount = state.lines.size,
+                                // 대표회선은 서버가 준 순서(state.lines)에서 찾는다: 위 목록은 끌어 바꾼 순서다 (v1.4.5)
+                                primaryEntrId = primaryLine(state.lines)?.entrId,
                                 chosen = chosen,
                                 onSelect = { entrId ->
                                     chosen = entrId
@@ -423,6 +426,8 @@ private fun Options(
     chosen: String?,
     onSelect: (String?) -> Unit,
     onReorder: (List<String>) -> Unit,
+    /** 통신사 대표회선의 entrId. 그 줄에 `대표` 배지를 붙인다 (v1.4.5) */
+    primaryEntrId: String? = null,
 ) {
     val colors = AldotTheme.colors
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -443,6 +448,7 @@ private fun Options(
             selectedEntrId = chosen,
             onSelect = { entrId -> onSelect(entrId) },
             onReorder = onReorder,
+            primaryEntrId = primaryEntrId,
         )
         if (allLineCount > lines.size) {
             Text(

@@ -29,12 +29,24 @@ data class LineDto(
     /** 요금제 이름 */
     val ppNm: String? = null,
     /**
-     * 대표회선 여부 (v1.4.2). 알닷이 내려준다면 "Y" 같은 값으로 온다.
-     * 필드 이름이 다를 수 있어 아는 이름을 함께 보고, 어느 것으로도 알 수 없으면
-     * 목록 첫 번째 회선을 대표회선으로 본다 (UsageRepository.primaryLine).
+     * 대표회선 여부 (v1.4.2, v1.4.5에서 이름을 넓혔다). 알닷·통신사 API가 대표회선을 알릴 때
+     * 흔히 쓰는 이름들을 모두 읽는다. 하나라도 "Y"·"yes"·"1"·"true"면 대표회선이다 (Usage.toUsageLine).
+     * 어느 것으로도 알 수 없으면 목록 첫 번째 회선을 대표회선으로 본다 (UsageRepository.primaryLine).
      */
     val repYn: String? = null,
     val repLineYn: String? = null,
+    /** 대표(rprs) 계열 */
+    val rprsYn: String? = null,
+    val rprsLineYn: String? = null,
+    val rprsSvcYn: String? = null,
+    /** 주회선(main) 계열 */
+    val mainYn: String? = null,
+    val mainLineYn: String? = null,
+    /** 기본 회선(basEntr) 계열 */
+    val basEntrYn: String? = null,
+    /** 대표번호(repNo) 계열 */
+    val repNoYn: String? = null,
+    val rprsNoYn: String? = null,
 )
 
 @Serializable

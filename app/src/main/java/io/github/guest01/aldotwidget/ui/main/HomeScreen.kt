@@ -207,6 +207,8 @@ fun HomeScreen(
             },
             onDismiss = { pickingLine = false },
             onReorder = onReorderLines,
+            // 통신사 대표회선 줄에 `대표` 배지를 붙인다 (v1.4.5)
+            primaryEntrId = ready.primaryEntrId,
         )
     }
 }

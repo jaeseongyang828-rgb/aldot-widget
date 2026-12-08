@@ -73,8 +73,24 @@ class UiStateTest {
     fun `회선 목록과 고른 회선을 화면 상태로 넘긴다`() {
         val stored = UsageState(snapshot, SyncStatus.OK, lines = lines, selectedEntrId = "E2")
         val ui = toUiState(stored, refreshing = false)
-        assertEquals(MainUiState.Ready(snapshot, lines = lines, selectedEntrId = "E2"), ui)
+        // server 대표회선 표시가 없으면 첫 회선(E1)이 대표회선이다 (v1.4.5)
+        assertEquals(MainUiState.Ready(snapshot, lines = lines, selectedEntrId = "E2", primaryEntrId = "E1"), ui)
         assertEquals("E2", (ui as MainUiState.Ready).selectedEntrId)
+    }
+
+    @Test
+    fun `대표회선은 끌어 바꾼 순서가 아니라 서버가 준 목록에서 찾아 넘긴다`() {
+        // 사용자가 목록을 E2, E1 순서로 끌어 놓았고, 서버는 E2를 대표회선으로 알렸다
+        val flagged = listOf(lines[0], lines[1].copy(primary = true))
+        val stored = UsageState(
+            snapshot, SyncStatus.OK,
+            lines = flagged,
+            selectedEntrId = "E1",
+            lineOrder = listOf("E2", "E1"),
+        )
+        val ui = toUiState(stored, refreshing = false) as MainUiState.Ready
+        assertEquals(listOf("E2", "E1"), ui.lines.map { it.entrId })
+        assertEquals("E2", ui.primaryEntrId)
     }
 
     @Test

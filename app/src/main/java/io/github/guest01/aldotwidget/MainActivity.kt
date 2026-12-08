@@ -216,6 +216,8 @@ private fun AldotRoot(
                         modifier = modifier,
                         lines = s.lines,
                         selectedEntrId = s.selectedEntrId,
+                        // 통신사 대표회선 줄에 `대표` 배지를 붙인다 (v1.4.5)
+                        primaryEntrId = s.primaryEntrId,
                         onSelectLine = viewModel::selectLine,
                         // 설정의 '회선' 목록에서 끌어 바꾼 순서도 같은 lineOrder에 저장한다 (v1.4.3)
                         onReorderLines = viewModel::reorderLines,

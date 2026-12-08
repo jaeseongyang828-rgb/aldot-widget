@@ -118,6 +118,45 @@ class LineOrderTest {
         assertFalse(LineDto(entrId = "E1", xuserId = "X1").toUsageLine()!!.primary)
     }
 
+    /**
+     * v1.4.5: 대표회선을 알리는 이름이 사이트마다 달라서 아는 이름을 모두 본다.
+     * 어느 이름으로 와도(Y·yes·1·true) 대표회선으로 읽고, 아닌 값(N·0·false·빈 값)은 그냥 회선이다.
+     */
+    @Test
+    fun `대표회선을 알리는 여러 이름을 모두 읽는다`() {
+        val flags: List<(LineDto, String?) -> LineDto> = listOf(
+            { dto, value -> dto.copy(repYn = value) },
+            { dto, value -> dto.copy(repLineYn = value) },
+            { dto, value -> dto.copy(rprsYn = value) },
+            { dto, value -> dto.copy(rprsLineYn = value) },
+            { dto, value -> dto.copy(rprsSvcYn = value) },
+            { dto, value -> dto.copy(mainYn = value) },
+            { dto, value -> dto.copy(mainLineYn = value) },
+            { dto, value -> dto.copy(basEntrYn = value) },
+            { dto, value -> dto.copy(repNoYn = value) },
+            { dto, value -> dto.copy(rprsNoYn = value) },
+        )
+        for (setFlag in flags) {
+            val base = LineDto(entrId = "E1", xuserId = "X1")
+            for (yes in listOf("Y", "y", "yes", "1", "true", " TRUE ")) {
+                assertTrue("대표 값 $yes", setFlag(base, yes).toUsageLine()!!.primary)
+            }
+            for (no in listOf("N", "0", "false", "", "  ", null)) {
+                assertFalse("대표 아닌 값 $no", setFlag(base, no).toUsageLine()!!.primary)
+            }
+        }
+    }
+
+    @Test
+    fun `여러 이름 중 하나만 대표여도 대표회선으로 읽고 대표회선을 목록 첫 줄이 아닌 곳에서도 찾는다`() {
+        val parsed = listOf(
+            LineDto(entrId = "E1", xuserId = "X1", ppNm = "요금제 A", rprsYn = "N"),
+            LineDto(entrId = "E2", xuserId = "X2", ppNm = "요금제 B"),
+            LineDto(entrId = "E3", xuserId = "X3", ppNm = "요금제 C", mainLineYn = "Y", repYn = "N"),
+        ).toUsageLines()
+        assertEquals("E3", primaryLine(parsed)?.entrId)
+    }
+
     @Test
     fun `저장 형식으로 바꿨다가 되돌려도 순서와 대표회선 키가 남는다`() {
         val state = UsageState(
