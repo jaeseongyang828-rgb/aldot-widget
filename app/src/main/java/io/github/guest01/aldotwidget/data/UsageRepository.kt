@@ -63,6 +63,32 @@ fun lineOrderOf(lines: List<UsageLine>, order: List<String>): List<String> {
 }
 
 /**
+ * 화면에 보이는 회선 일부([visibleOrder])만 바꾼 순서를 전체 순서에 엮어 넣는다 (v1.4.3).
+ *
+ * 위젯 설정은 번호를 읽지 못한 회선([pinnableLines])을 빼고 보여 준다. 그 회선들의 자리는 그대로 두고
+ * 보이는 회선들만 새 순서로 앉혀, 위젯 설정에서 순서를 바꿔도 앱 화면의 나머지 회선이 뒤로 밀리지 않게 한다.
+ * ([visibleOrder]가 전체 목록과 맞지 않으면 — 화면을 그리는 사이 회선 목록이 바뀌었으면 — 지금 순서를 그대로 둔다)
+ */
+fun mergeLineOrder(allLines: List<UsageLine>, lineOrder: List<String>, visibleOrder: List<String>): List<String> {
+    val current = orderedLines(allLines, lineOrder).mapNotNull { normalizeLineKey(it.entrId) }
+    val visibleKeys = visibleOrder.mapNotNull(::normalizeLineKey).distinct()
+    if (visibleKeys.size < 2) return current
+    val visible = visibleKeys.toSet()
+    if (current.count { it in visible } != visibleKeys.size) return current
+    // 지금 순서에서 보이는 회선이 앉아 있는 자리에 새 순서를 차례로 넣는다
+    val next = visibleKeys.iterator()
+    return current.map { key -> if (key in visible) next.next() else key }
+}
+
+/**
+ * 화면이 보여 준 목록에서 끌어 바꾼 순서([visibleOrder])를 [UsageState.lineOrder]에 저장할 값으로 다듬는다.
+ * 앱의 전체 회선 목록에서는 [lineOrderOf]와 같은 결과이고, 위젯 설정처럼 일부만 보이는 화면에서는
+ * 가려진 회선의 자리를 지킨다.
+ */
+fun reorderedLineOrder(state: UsageState, visibleOrder: List<String>): List<String> =
+    lineOrderOf(state.lines, mergeLineOrder(state.lines, state.lineOrder, visibleOrder))
+
+/**
  * 사용량을 가져오는 곳. [UsageSync]는 이 인터페이스로만 조회해서, 안드로이드 없이 가짜 조회로도
  * "갱신 중 표시 정리" 같은 흐름을 단위 시험할 수 있다 (v1.2.1).
  */

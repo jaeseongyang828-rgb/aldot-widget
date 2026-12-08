@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -83,10 +82,11 @@ import io.github.guest01.aldotwidget.data.opacityAlpha
 import io.github.guest01.aldotwidget.data.orderedLines
 import io.github.guest01.aldotwidget.data.pinnableLines
 import io.github.guest01.aldotwidget.data.pinnedEntrId
+import io.github.guest01.aldotwidget.data.reorderedLineOrder
 import io.github.guest01.aldotwidget.data.snapshotEntrId
 import io.github.guest01.aldotwidget.data.widgetOpacity
-import io.github.guest01.aldotwidget.ui.main.LineOption
 import io.github.guest01.aldotwidget.ui.main.MaxContentWidth
+import io.github.guest01.aldotwidget.ui.main.ReorderableLineList
 import io.github.guest01.aldotwidget.ui.main.lineSubtitle
 import io.github.guest01.aldotwidget.ui.main.lineTitle
 import io.github.guest01.aldotwidget.ui.settings.AppIcon
@@ -165,6 +165,8 @@ class WidgetConfigActivity : ComponentActivity() {
                     appColorLabel = colorLabel(settings?.customColorArgb, appThemeColor.label),
                     onSave = save,
                     onOpenApp = openApp,
+                    // '이 계정의 회선' 목록에서 끌어 바꾼 순서를 바로 저장한다 (v1.4.3)
+                    onReorder = { order -> scope.launch { saveLineOrder(container, order) } },
                 )
             }
         }
@@ -234,6 +236,20 @@ class WidgetConfigActivity : ComponentActivity() {
         }.onFailure { Log.w(TAG, "widget update failed", it) }
     }
 
+    /**
+     * '이 계정의 회선' 목록에서 끌어 바꾼 순서를 [UsageState.lineOrder]에 바로 저장한다 (v1.4.3).
+     * 저장하면 화면이 보고 있는 상태가 바뀌므로 `이 계정의 회선`과 함께 새로고침할 회선이 그 순서로 바로 다시 그려진다.
+     * 번호를 읽지 못해 이 화면에 없는 회선의 자리는 건드리지 않는다 ([reorderedLineOrder]).
+     * 저장에는 "저장" 버튼을 누를 필요가 없다(순서만 바꾸는 일이라 위젯 설정을 닫지 않아도 된다).
+     */
+    private suspend fun saveLineOrder(container: AppContainer, order: List<String>) {
+        container.usageStore.update { state ->
+            val keys = reorderedLineOrder(state, order)
+            // 순서를 정할 수 없는 경우(회선 하나 등)에는 저장하던 값을 건드리지 않는다
+            if (keys.size < 2 || keys == state.lineOrder) state else state.copy(lineOrder = keys)
+        }
+    }
+
     private companion object {
         const val TAG = "AldotWidget"
     }
@@ -244,7 +260,7 @@ class WidgetConfigActivity : ComponentActivity() {
  * [customColor]가 null이면 앱 테마 색을 따라가고, [opacity]가 100이면 완전 불투명(기본값)이다.
  * [colorTouched]는 이번에 색을 건드렸는지다: 건드리지 않았으면 v1.4.0에서 저장한 위젯 색을 그대로 둔다.
  */
-private data class ConfigSelection(
+internal data class ConfigSelection(
     val entrId: String?,
     val refreshKeys: List<String>,
     val customColor: Int?,
@@ -260,7 +276,7 @@ private data class ConfigSelection(
  * 고르지 않고 저장해도 회선이 겹치지 않는다. 이미 놓인 위젯을 고쳐 열었을 때는 지정한 그대로(지정이 없으면 따라가기)로 둔다.
  */
 @Composable
-private fun WidgetConfigScreen(
+internal fun WidgetConfigScreen(
     state: UsageState?,
     appWidgetId: Int,
     isNewWidget: Boolean,
@@ -268,6 +284,8 @@ private fun WidgetConfigScreen(
     appColorLabel: String,
     onSave: (ConfigSelection) -> Unit,
     onOpenApp: (ConfigSelection) -> Unit,
+    /** 회선 목록의 손잡이(≡)를 끌어 바꾼 순서 (v1.4.3). 저장소의 lineOrder에 바로 쓴다 */
+    onReorder: (List<String>) -> Unit = {},
 ) {
     val colors = AldotTheme.colors
     // 화면을 돌려도 고르던 값이 유지되게 한다
@@ -333,6 +351,7 @@ private fun WidgetConfigScreen(
                                     val key = normalizeLineKey(entrId)
                                     if (key != null && key !in refreshKeys) refreshKeys = refreshKeys + key
                                 },
+                                onReorder = onReorder,
                             )
                             // 표시할 회선을 고른 뒤에만 `↻` 대상 회선을 고를 수 있다 (v1.3.0)
                             chosen?.let { shown ->
@@ -403,19 +422,28 @@ private fun Options(
     allLineCount: Int,
     chosen: String?,
     onSelect: (String?) -> Unit,
+    onReorder: (List<String>) -> Unit,
 ) {
     val colors = AldotTheme.colors
-    Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // 회선 목록을 먼저 두고, "앱에서 고른 회선 따라가기"는 목록 아래 선택지로 둔다 (v1.2.1)
         // (새 위젯은 목록의 한 회선이 미리 골라져 있어서 첫 줄이 실제 선택처럼 보이는 편이 낫다)
         SectionLabel("이 계정의 회선")
-        lines.forEach { line ->
-            LineOption(
-                line = line,
-                selected = line.entrId == chosen,
-                onClick = { onSelect(line.entrId) },
+        // v1.4.3: 앱 설정·홈과 같은 손잡이(≡) 목록. 여기서 바꾼 순서는 바로 lineOrder에 저장되어
+        // 홈과 설정의 회선 목록, 아래 '같이 새로고침할 회선'도 함께 그 순서로 바뀐다
+        if (lines.size > 1) {
+            Text(
+                "오른쪽 손잡이(≡)를 위아래로 끌면 순서를 바꿀 수 있어요",
+                fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
             )
         }
+        ReorderableLineList(
+            lines = lines,
+            selectedEntrId = chosen,
+            onSelect = { entrId -> onSelect(entrId) },
+            onReorder = onReorder,
+        )
         if (allLineCount > lines.size) {
             Text(
                 "번호를 읽지 못한 회선은 여기서 고를 수 없어요",

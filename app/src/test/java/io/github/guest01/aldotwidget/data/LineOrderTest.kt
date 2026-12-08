@@ -69,6 +69,35 @@ class LineOrderTest {
     }
 
     @Test
+    fun `화면에 보이는 회선만 바꾼 순서는 나머지 회선의 자리를 지킨다`() {
+        val four = listOf(line("E1"), line("E2"), line("E3"), line("E4"))
+        // 위젯 설정이 E2·E3만 보여 주고 그 둘의 순서를 바꿨을 때
+        val merged = mergeLineOrder(four, emptyList(), listOf("E3", "E2"))
+        assertEquals(listOf("E1", "E3", "E2", "E4"), merged)
+        // 가려진 회선은 저장값에서도 사라지지 않아 앱 화면 순서가 그대로다
+        assertEquals(listOf("E1", "E3", "E2", "E4"), orderedLines(four, merged).map { it.entrId })
+    }
+
+    @Test
+    fun `전체 목록에서 바꾼 순서는 lineOrderOf와 같은 값을 만든다`() {
+        val state = UsageState(lines = lines, lineOrder = listOf("E1", "E2", "E3"))
+        assertEquals(
+            listOf("E3", "E2", "E1"),
+            reorderedLineOrder(state, listOf("E3", "E2", "E1")),
+        )
+        assertEquals(reorderedLineOrder(state, listOf("E2", "E3", "E1")), lineOrderOf(lines, listOf("E2", "E3", "E1")))
+    }
+
+    @Test
+    fun `화면이 본 목록과 지금 목록이 맞지 않으면 저장된 순서를 건드리지 않는다`() {
+        val state = UsageState(lines = lines, lineOrder = listOf("E3", "E1", "E2"))
+        // 화면을 그린 사이 사라진 회선이 섞여 있으면 지금 순서를 그대로 둔다
+        assertEquals(listOf("E3", "E1", "E2"), reorderedLineOrder(state, listOf("GONE", "E2")))
+        // 회선이 하나뿐인 순서는 저장하지 않는다
+        assertEquals(listOf("E3", "E1", "E2"), reorderedLineOrder(state, listOf("E2")))
+    }
+
+    @Test
     fun `대표 표시가 있는 회선을 대표회선으로 본다`() {
         val flagged = listOf(line("E1"), line("E2").copy(primary = true), line("E3"))
         assertEquals("E2", primaryLine(flagged)?.entrId)

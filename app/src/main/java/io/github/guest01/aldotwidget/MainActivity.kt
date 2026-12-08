@@ -217,6 +217,8 @@ private fun AldotRoot(
                         lines = s.lines,
                         selectedEntrId = s.selectedEntrId,
                         onSelectLine = viewModel::selectLine,
+                        // 설정의 '회선' 목록에서 끌어 바꾼 순서도 같은 lineOrder에 저장한다 (v1.4.3)
+                        onReorderLines = viewModel::reorderLines,
                         openSheetOnStart = openSheetOnStart,
                     )
                     else -> HomeScreen(

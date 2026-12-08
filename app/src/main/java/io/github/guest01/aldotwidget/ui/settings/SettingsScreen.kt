@@ -91,7 +91,7 @@ import io.github.guest01.aldotwidget.R
 import io.github.guest01.aldotwidget.data.RefreshInterval
 import io.github.guest01.aldotwidget.data.ThemeColor
 import io.github.guest01.aldotwidget.data.UsageLine
-import io.github.guest01.aldotwidget.ui.main.LineOption
+import io.github.guest01.aldotwidget.ui.main.ReorderableLineList
 import io.github.guest01.aldotwidget.ui.main.MaxContentWidth
 import io.github.guest01.aldotwidget.ui.theme.AldotTheme
 import io.github.guest01.aldotwidget.ui.theme.ThemeColorPicker
@@ -130,6 +130,8 @@ fun SettingsScreen(
     /** 마지막 조회에서 보고 있던 회선의 entrId */
     selectedEntrId: String? = null,
     onSelectLine: (String) -> Unit = {},
+    /** 회선 줄의 손잡이(≡)를 끌어 바꾼 순서 (v1.4.3). 홈·위젯 설정과 같은 lineOrder에 저장한다 */
+    onReorderLines: (List<String>) -> Unit = {},
     /** 새 버전 알림을 눌러 들어왔으면 업데이트 창을 바로 띄운다 */
     openSheetOnStart: Boolean = false,
 ) {
@@ -178,17 +180,17 @@ fun SettingsScreen(
                 )
 
                 // 회선이 둘 이상이면 어느 회선의 사용량을 볼지 여기서도 고를 수 있다 (홈과 같은 목록)
+                // v1.4.3: 줄 오른쪽 손잡이(≡)를 끌어 순서를 바꾼다. 홈의 회선 선택 시트와 같은 목록을 쓴다
                 if (lines.size > 1) {
                     val checked = lines.firstOrNull { it.entrId == selectedEntrId }?.entrId ?: lines.firstOrNull()?.entrId
                     SectionTitle("회선", modifier = Modifier.padding(top = 24.dp))
-                    Column(
-                        Modifier.padding(top = 4.dp).fillMaxWidth().selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        lines.forEach { line ->
-                            LineOption(line = line, selected = line.entrId == checked, onClick = { onSelectLine(line.entrId) })
-                        }
-                    }
+                    SettingsLineSection(
+                        lines = lines,
+                        selectedEntrId = checked,
+                        onSelectLine = onSelectLine,
+                        onReorderLines = onReorderLines,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
 
                 SectionTitle(
@@ -267,6 +269,39 @@ fun SettingsScreen(
             dismissButton = {
                 TextButton(onClick = { confirmLogout = false }) { Text("취소", color = colors.sub) }
             },
+        )
+    }
+}
+
+/**
+ * 설정 화면의 '회선' 목록 (v1.4.3).
+ *
+ * 홈의 회선 선택 시트·위젯 설정과 같은 드래그 손잡이 목록([ReorderableLineList])을 쓴다. 줄을 누르면
+ * 그 회선으로 바꾸고(기존 동작), 오른쪽 손잡이(≡)를 끌면 [onReorderLines]로 바꾼 순서를 넘겨 같은 lineOrder에
+ * 저장한다. 그래서 여기서 순서를 바꿔도 홈과 위젯 설정 목록이 함께 바뀐다.
+ */
+@Composable
+internal fun SettingsLineSection(
+    lines: List<UsageLine>,
+    selectedEntrId: String?,
+    onSelectLine: (String) -> Unit,
+    onReorderLines: (List<String>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AldotTheme.colors
+    Column(modifier.fillMaxWidth()) {
+        if (lines.size > 1) {
+            Text(
+                "오른쪽 손잡이(≡)를 위아래로 끌면 순서를 바꿀 수 있어요",
+                fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+            )
+        }
+        ReorderableLineList(
+            lines = lines,
+            selectedEntrId = selectedEntrId,
+            onSelect = onSelectLine,
+            onReorder = onReorderLines,
         )
     }
 }
