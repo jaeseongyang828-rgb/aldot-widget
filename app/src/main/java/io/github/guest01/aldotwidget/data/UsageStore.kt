@@ -75,7 +75,7 @@ data class UsageState(
      */
     val widgetOpacities: Map<Int, Int> = emptyMap(),
     /**
-     * 마지막 조회엣 대표회선의 entrId (v1.4.2). 통신사에서 대표회선을 바꿔 이 값과 다른 회선이
+     * 마지막 조회에서 알게 된 대표회선의 entrId (v1.4.2). 통신사에서 대표회선을 바꿔 이 값과 다른 회선이
      * 대표가 되면, 새로고침할 때 화면도 새 대표회선으로 따라간다 (UsageSync)
      */
     val lastPrimaryKey: String? = null,
