@@ -74,6 +74,16 @@ data class UsageState(
      * 값이 없으면 100으로 본다 (WidgetStyle.widgetOpacity)
      */
     val widgetOpacities: Map<Int, Int> = emptyMap(),
+    /**
+     * 마지막 조회엣 대표회선의 entrId (v1.4.2). 통신사에서 대표회선을 바꿔 이 값과 다른 회선이
+     * 대표가 되면, 새로고침할 때 화면도 새 대표회선으로 따라간다 (UsageSync)
+     */
+    val lastPrimaryKey: String? = null,
+    /**
+     * 사용자가 회선 목록을 끌어서 정한 순서 (v1.4.2). entrId 순서이며, 여기 없는 회선은 서버 순서대로 뒤에 붙는다.
+     * 앱의 회선 선택 시트와 위젯 설정 화면이 이 순서를 따른다 (orderedLines)
+     */
+    val lineOrder: List<String> = emptyList(),
 ) {
     /** 지금 사용량을 보여 주는 회선 (고른 회선이 없으면 첫 번째) */
     val activeLine: UsageLine? get() = pickLine(lines, selectedEntrId)

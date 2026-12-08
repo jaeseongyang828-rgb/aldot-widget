@@ -28,6 +28,13 @@ data class LineDto(
     val mvnopPtnNm: String? = null,
     /** 요금제 이름 */
     val ppNm: String? = null,
+    /**
+     * 대표회선 여부 (v1.4.2). 알닷이 내려준다면 "Y" 같은 값으로 온다.
+     * 필드 이름이 다를 수 있어 아는 이름을 함께 보고, 어느 것으로도 알 수 없으면
+     * 목록 첫 번째 회선을 대표회선으로 본다 (UsageRepository.primaryLine).
+     */
+    val repYn: String? = null,
+    val repLineYn: String? = null,
 )
 
 @Serializable

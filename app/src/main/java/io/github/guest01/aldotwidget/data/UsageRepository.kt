@@ -21,6 +21,48 @@ fun pickLine(lines: List<UsageLine>, selectedEntrId: String?): UsageLine? =
     lines.firstOrNull { it.entrId == selectedEntrId } ?: lines.firstOrNull()
 
 /**
+ * 이 계정의 대표회선 (v1.4.2).
+ *
+ * 통신사 사이트에서 대표회선을 바꾸면 회선 목록에서 대표 표시가 옮겨 간다. 알닷이 대표 여부를
+ * 내려주지 않으면([UsageLine.primary]가 모두 false) 지금까지처럼 목록 첫 번째 회선을 대표회선으로 본다.
+ */
+fun primaryLine(lines: List<UsageLine>): UsageLine? =
+    lines.firstOrNull { it.primary } ?: lines.firstOrNull()
+
+/**
+ * 사용자가 끌어서 정한 순서([lineOrder], entrId 목록)대로 회선을 늘어놓는다 (v1.4.2).
+ *
+ * - [lineOrder]에 없는 회선(새로 생긴 회선)은 서버가 준 순서 그대로 뒤에 붙는다
+ * - [lineOrder]에만 있고 목록에 없는 값(해지된 회선)은 무시한다
+ * - 순서를 정한 적이 없으면 서버가 준 순서 그대로다
+ */
+fun orderedLines(lines: List<UsageLine>, lineOrder: List<String>): List<UsageLine> {
+    if (lines.size < 2 || lineOrder.isEmpty()) return lines
+    val rank = LinkedHashMap<String, Int>()
+    lineOrder.forEachIndexed { index, key ->
+        val normalized = normalizeLineKey(key) ?: return@forEachIndexed
+        if (normalized !in rank) rank[normalized] = index
+    }
+    if (rank.isEmpty()) return lines
+    // 같은 순위(순서에 없는 회선)끼리는 서버가 준 순서를 지키도록 원래 자리로 비교한다
+    return lines.withIndex()
+        .sortedWith(compareBy({ rank[normalizeLineKey(it.value.entrId)] ?: Int.MAX_VALUE }, { it.index }))
+        .map { it.value }
+}
+
+/** 저장해 둔 순서([UsageState.lineOrder])를 적용한 회선 목록. 화면과 위젯 설정이 이 순서를 보여 준다 */
+fun UsageState.linesInOrder(): List<UsageLine> = orderedLines(lines, lineOrder)
+
+/**
+ * 끌어서 바꾼 순서를 [UsageState.lineOrder]에 저장할 값으로 다듬는다.
+ * 목록에 없는 회선(해지된 회선)은 빼고, 같은 회선이 두 번 들어오면 앞의 것만 쓴다.
+ */
+fun lineOrderOf(lines: List<UsageLine>, order: List<String>): List<String> {
+    val known = lines.mapNotNull { normalizeLineKey(it.entrId) }.toSet()
+    return order.mapNotNull(::normalizeLineKey).distinct().filter { it in known }
+}
+
+/**
  * 사용량을 가져오는 곳. [UsageSync]는 이 인터페이스로만 조회해서, 안드로이드 없이 가짜 조회로도
  * "갱신 중 표시 정리" 같은 흐름을 단위 시험할 수 있다 (v1.2.1).
  */

@@ -22,6 +22,8 @@ import io.github.guest01.aldotwidget.data.UsageState
 import io.github.guest01.aldotwidget.data.UsageStore
 import io.github.guest01.aldotwidget.data.UsageSync
 import io.github.guest01.aldotwidget.data.WidgetLineOpen
+import io.github.guest01.aldotwidget.data.lineOrderOf
+import io.github.guest01.aldotwidget.data.linesInOrder
 import io.github.guest01.aldotwidget.update.UpdateManager
 import io.github.guest01.aldotwidget.work.RefreshScheduler
 import kotlinx.coroutines.Job
@@ -69,7 +71,7 @@ internal fun toUiState(stored: UsageState, refreshing: Boolean, now: Long = Syst
             refreshing = anyRefreshing,
             error = if (stored.status == SyncStatus.ERROR) stored.errorMessage else null,
             lastRequestedAt = stored.lastRequestedAt,
-            lines = stored.lines,
+            lines = stored.linesInOrder(),
             // 서버가 준 목록에 고른 회선이 아직 있으면 그것, 없으면 마지막 조회에 성공한 회선
             selectedEntrId = stored.activeLine?.entrId ?: stored.selectedEntrId,
         )
@@ -184,6 +186,20 @@ class MainViewModel(
     /** 홈 화면에서 다른 회선을 골랐을 때. 그 회선의 사용량을 바로 가져와 화면과 위젯을 함께 바꾼다. */
     fun selectLine(entrId: String) {
         viewModelScope.launch { sync.selectLine(entrId) }
+    }
+
+    /**
+     * 회선 목록을 끌어서 바꾼 순서를 저장한다 (v1.4.2).
+     * 앱의 회선 선택 시트와 위젯 설정 화면이 이 순서를 따르고, 해지된 회선은 순서에서 뺀다 (data/lineOrderOf)
+     */
+    fun reorderLines(order: List<String>) {
+        viewModelScope.launch {
+            store.update { state ->
+                val keys = lineOrderOf(state.lines, order)
+                // 순서를 정할 수 없는 경우(빈 목록·회선 하나)에는 저장하던 값을 건드리지 않는다
+                if (keys.size < 2 || keys == state.lineOrder) state else state.copy(lineOrder = keys)
+            }
+        }
     }
 
     /**

@@ -227,6 +227,8 @@ private fun AldotRoot(
                         onAddWidget = addWidget,
                         onOpenSettings = { showSettings = true },
                         onSelectLine = viewModel::selectLine,
+                        // 회선 목록을 끌어서 바꾼 순서를 저장한다 (v1.4.2)
+                        onReorderLines = viewModel::reorderLines,
                         // 홈의 테마 색 영역은 상태 표시줄 뒤까지 칠하므로 위쪽 여백은 홈 화면이 직접 넣는다
                         modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding()),
                     )

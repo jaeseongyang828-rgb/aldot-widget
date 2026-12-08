@@ -27,6 +27,38 @@ import java.io.IOException
 internal fun shouldNotifyNeedLogin(previous: SyncStatus, current: SyncStatus, fromBackground: Boolean) =
     fromBackground && current == SyncStatus.NEED_LOGIN && previous != SyncStatus.NEED_LOGIN
 
+/** [planPrimaryFollow]의 결과 (v1.4.2) */
+internal data class PrimaryFollow(
+    /** 새로 따라갈 대표회선. 그냥 보던 회선을 두어도 되면 null */
+    val line: UsageLine?,
+    /** 이번 응답의 대표회선 entrId. 저장해 두었다가 다음 조회에서 바뀌었는지 본다 */
+    val key: String?,
+    /** 예전 알아 둔 대표회선과 달라졌는지 */
+    val changed: Boolean,
+)
+
+/**
+ * 통신사에서 대표회선을 바뀘는지 보고, 새로고침할 때 새 대표회선으로 따라갈지 정한다 (v1.4.2).
+ *
+ * 앱은 마지막 조회엣 대표회선([lastPrimaryKey])을 기억해 둔다. 이번 응답의 대표회선이 그와 다르면
+ * 사용자가 통신사 사이트에서 대표회선을 바꿈 것이니, 보던 회선에 머물지 않고 새 대표회선으로 넘어간다.
+ * 처음 알아낸 대표회선(lastPrimaryKey가 null)은 기록만 해서, 업데이트 직후 열었을 때 보던 회선을
+ * 갑자기 바꾸지 않는다.
+ *
+ * @param shownEntrId 이번 조회로 받은 회선(이미 그 회선이면 따로 조회하지 않아도 된다)
+ */
+internal fun planPrimaryFollow(lastPrimaryKey: String?, lines: List<UsageLine>, shownEntrId: String?): PrimaryFollow {
+    val primary = primaryLine(lines)
+    val key = normalizeLineKey(primary?.entrId)
+    val old = normalizeLineKey(lastPrimaryKey)
+    if (old == null || key == null || key == old) return PrimaryFollow(line = null, key = key, changed = false)
+    return PrimaryFollow(
+        line = primary.takeIf { key != normalizeLineKey(shownEntrId) },
+        key = key,
+        changed = true,
+    )
+}
+
 /** 위젯을 눌러 앱을 열 때 그 위젯의 회선으로 화면을 바꾼 결과 (v1.2.2) */
 enum class WidgetLineOpen {
     /** 받아 둔 사용량으로 바로 바꿨다 (조회하지 않았다) */
@@ -190,6 +222,24 @@ class UsageSync(
         val status = try {
             extendSessionIfDue()
             val fetch = repository.fetchUsage(requestedEntrId ?: stored.selectedEntrId)
+            // v1.4.2: 통신사 사이트에서 대표회선을 바꿨으면 새로고침한 화면도 새 대표회선으로 따라간다.
+            // 앱에서 회선을 직접 고른 조회(selectLine)는 고른 회선을 그대로 보여 주고 대표회선만 기억해 둔다
+            val follow = if (requestedEntrId == null) planPrimaryFollow(stored.lastPrimaryKey, fetch.lines, fetch.entrId) else null
+            var followedLine: UsageLine? = null
+            var followedSnapshot: UsageSnapshot? = null
+            if (follow?.line != null) {
+                try {
+                    followedSnapshot = repository.fetchUsageForLine(follow.line)
+                    followedLine = follow.line
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: AldotException.NeedLogin) {
+                    throw e
+                } catch (e: Exception) {
+                    // 새 대표회선을 받지 못했으면 이번에는 보던 화면을 그대로 두고, 다음 새로고침에서 다시 따라간다
+                    Log.w(TAG, "primary line follow failed", e)
+                }
+            }
             store.update { state ->
                 // 회선 목록에서 사라졌고 위젯에도 지정되지 않은 회선의 예전 사용량은 지운다
                 // (개인정보인 번호·요금제가 끝없이 쌓이지 않게)
@@ -200,15 +250,24 @@ class UsageSync(
                 // v1.3.2: 이번 응답에 통신사 이름이 비어 있어도 예전에 알아 둔 이름을 잃지 않게 채운다
                 // (위젯 제목이 통신사 이름 대신 요금제 이름으로 바뀌는 것을 막는다)
                 val lines = fetch.lines.map { it.keepingCarrierName(state.lineOf(it.entrId)) }
-                val fetchedLine = lines.firstOrNull { normalizeLineKey(it.entrId) == normalizeLineKey(fetch.entrId) }
-                val snapshot = fetch.snapshot
-                    .keepingPartnerName(state.previousSnapshotOf(fetch.entrId))
-                    .withPartnerName(fetchedLine?.carrierName)
+                // 따라갈 때는 새 대표회선이, 아니면 이번에 받은 회선이 화면에 남는다
+                val shownKey = normalizeLineKey(followedLine?.entrId ?: fetch.entrId)
+                val shownLine = lines.firstOrNull { normalizeLineKey(it.entrId) == shownKey }
+                val snapshot = (followedSnapshot ?: fetch.snapshot)
+                    .keepingPartnerName(state.previousSnapshotOf(shownKey))
+                    .withPartnerName(shownLine?.carrierName)
+                val primaryKey = normalizeLineKey(primaryLine(lines)?.entrId)
                 state.copy(
                     snapshot = snapshot,
                     // 회선 목록과 지금 보고 있는 회선도 함께 저장한다 (다음 조회와 화면의 회선 선택에 쓴다)
                     lines = lines,
-                    selectedEntrId = fetch.entrId,
+                    selectedEntrId = shownLine?.entrId ?: fetch.entrId,
+                    // 새 대표회선을 받아 오지 못했으면 예전 키를 두고 다음 새로고침에서 다시 시도한다
+                    lastPrimaryKey = when {
+                        primaryKey == null -> state.lastPrimaryKey
+                        follow?.changed == true && follow.line != null && followedLine == null -> state.lastPrimaryKey
+                        else -> primaryKey
+                    },
                     lineSnapshots = state.lineSnapshots.filterKeys { normalizeLineKey(it) in keep },
                     status = SyncStatus.OK,
                     errorMessage = null,
@@ -216,11 +275,14 @@ class UsageSync(
                     refreshingLines = emptySet(),
                 )
             }
+            if (followedLine != null) {
+                refreshLog.append("primary follow ${normalizeLineKey(followedLine.entrId)}")
+            }
             // v1.2.0: 홈 화면의 위젯마다 지정한 다른 회선들도 이어서 받아 회선별로 남긴다.
             // snapshot과 selectedEntrId는 방금 저장한, 사용자가 앱에서 고른 회선 값 그대로 둔다.
             // 위젯 회선 조회가 실패해도 앱 선택 회선은 이미 성공했으므로 조회 결과를 오류로 바꾸지 않는다
             try {
-                syncWidgetLines(fetch.entrId)
+                syncWidgetLines(followedLine?.entrId ?: fetch.entrId)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

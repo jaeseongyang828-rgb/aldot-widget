@@ -67,13 +67,34 @@ data class UsageLine(
     val carrierName: String? = null,
     /** 요금제 이름 */
     val planName: String? = null,
+    /**
+     * 통신사 대표회선이면 true (v1.4.2). 통신사 사이트에서 대표회선을 바꾸면
+     * 새로고침할 때 앱 화면도 이 회선으로 따라간다 (UsageSync).
+     * 서버가 알려 주지 않으면 목록 첫 번째 회선이 대표회선이다 (UsageRepository.primaryLine)
+     */
+    val primary: Boolean = false,
 )
 
 /** 식별값이 없는 회선(로그인만 남은 빈 항목)은 고를 수 없으므로 목록에서 뺀다. */
 fun LineDto.toUsageLine(): UsageLine? {
     val id = entrId?.takeIf { it.isNotBlank() } ?: return null
     val user = xuserId?.takeIf { it.isNotBlank() } ?: return null
-    return UsageLine(entrId = id, xuserId = user, phoneMasked = encnTlno, carrierName = mvnopPtnNm, planName = ppNm)
+    return UsageLine(
+        entrId = id,
+        xuserId = user,
+        phoneMasked = encnTlno,
+        carrierName = mvnopPtnNm,
+        planName = ppNm,
+        primary = repYn.isYesFlag() || repLineYn.isYesFlag(),
+    )
+}
+
+/** 서버가 "Y"·"1"·"true"처럼 참으로 보내는 값 */
+private val YES_FLAGS = setOf("y", "yes", "1", "true")
+
+private fun String?.isYesFlag(): Boolean {
+    val text = this?.trim()?.lowercase() ?: return false
+    return text in YES_FLAGS
 }
 
 fun List<LineDto>?.toUsageLines(): List<UsageLine> = orEmpty().mapNotNull { it.toUsageLine() }

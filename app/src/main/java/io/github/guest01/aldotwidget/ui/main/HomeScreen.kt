@@ -124,6 +124,7 @@ fun HomeScreen(
     onAddWidget: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectLine: (String) -> Unit = {},
+    onReorderLines: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = AldotTheme.colors
@@ -205,6 +206,7 @@ fun HomeScreen(
                 onSelectLine(entrId)
             },
             onDismiss = { pickingLine = false },
+            onReorder = onReorderLines,
         )
     }
 }

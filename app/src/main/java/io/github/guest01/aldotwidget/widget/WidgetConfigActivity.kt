@@ -80,6 +80,7 @@ import io.github.guest01.aldotwidget.data.defaultEntrIdForNewWidget
 import io.github.guest01.aldotwidget.data.lineSnapshot
 import io.github.guest01.aldotwidget.data.normalizeLineKey
 import io.github.guest01.aldotwidget.data.opacityAlpha
+import io.github.guest01.aldotwidget.data.orderedLines
 import io.github.guest01.aldotwidget.data.pinnableLines
 import io.github.guest01.aldotwidget.data.pinnedEntrId
 import io.github.guest01.aldotwidget.data.snapshotEntrId
@@ -299,7 +300,7 @@ private fun WidgetConfigScreen(
     }
     // 저장할 때 한꺼번에 넘길 값
     val selection = ConfigSelection(chosen, refreshKeys, customColor, colorTouched, opacity)
-    val lines = state?.let { pinnableLines(it) }.orEmpty()
+    val lines = state?.let { orderedLines(pinnableLines(it), it.lineOrder) }.orEmpty()
 
     Surface(color = colors.bg, modifier = Modifier.fillMaxSize()) {
         Column(
