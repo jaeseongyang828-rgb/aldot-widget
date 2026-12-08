@@ -140,7 +140,7 @@ internal fun ReorderableLineList(
 }
 
 /**
- * 회선 줄 오른쪽의 드래그 손잡이 (v1.4.2).
+ * 회선 줄 오른쪽의 드래그 손잡이 (v1.4.2, v1.4.4에서 점 6개(`⋮⋮`)에서 가로 세 줄(`≡`) 아이콘으로 교체).
  *
  * 이 영역에서만 위아래 끌기를 받아 목록 스크롤·줄 누르기와 부딪히지 않게 한다. 끌기는 [onDrag]로
  * 얼마나 움직였는지 알려 주고, 실제로 순서를 바꾸는 일은 부르는 쪽이 한다.
@@ -183,7 +183,7 @@ private fun DragHandle(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            painterResource(R.drawable.ic_grip_vertical),
+            painterResource(R.drawable.ic_drag_handle),
             contentDescription = null,
             tint = colors.muted,
             modifier = Modifier.size(20.dp),
